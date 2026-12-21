@@ -30,6 +30,7 @@ fn ffmpeg_available() -> bool {
 struct MediaServer {
     child: Child,
     _tmpdir: assert_fs::TempDir,
+    data: assert_fs::TempDir,
     port: Port,
 }
 
@@ -51,12 +52,14 @@ fn start_media_server() -> Result<Option<MediaServer>, Error> {
         return Ok(None);
     }
     let tmpdir = assert_fs::TempDir::new()?;
+    let data = assert_fs::TempDir::new()?;
     let port = port();
     let child = Command::new(assert_cmd::cargo::cargo_bin!())
         .arg(tmpdir.path())
         .arg("-p")
         .arg(port.to_string())
-        .args(["-A", "--allow-media"])
+        .args(["-A", "--allow-media", "--data-dir"])
+        .arg(data.path())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
@@ -64,6 +67,7 @@ fn start_media_server() -> Result<Option<MediaServer>, Error> {
     Ok(Some(MediaServer {
         child,
         _tmpdir: tmpdir,
+        data,
         port,
     }))
 }
@@ -76,6 +80,26 @@ fn media_disabled_without_allow_flag(server: TestServer) -> Result<(), Error> {
         resp.headers().get("x-duck-media-error-code").unwrap(),
         "media-disabled"
     );
+    Ok(())
+}
+
+#[rstest]
+fn media_history_endpoints_empty_initially() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    assert!(server.data.path().join("duck-media.db").exists());
+    let text = reqwest::blocking::get(format!(
+        "{}__duck-media__/media/scans?path=clips",
+        server.url()
+    ))?
+    .text()?;
+    let scans: Value = serde_json::from_str(&text)?;
+    assert_eq!(scans["scans"].as_array().unwrap().len(), 0);
+    let text =
+        reqwest::blocking::get(format!("{}__duck-media__/media/jobs", server.url()))?.text()?;
+    let jobs: Value = serde_json::from_str(&text)?;
+    assert_eq!(jobs["jobs"].as_array().unwrap().len(), 0);
     Ok(())
 }
 

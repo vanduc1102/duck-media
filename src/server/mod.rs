@@ -5,6 +5,7 @@ use crate::error::DuckMediaErrorCode;
 use crate::http_utils::{body_full, IncomingStream, LengthLimitedStream};
 use crate::media::MediaConfig;
 use crate::noscript::{detect_noscript, generate_noscript_html};
+use crate::store::Store;
 use crate::tasks::{ConflictPolicy, TaskAction, TaskManager, TaskSnapshot, TaskSpec, TASKS_PATH};
 use crate::update::{self, UPGRADE_PATH, VERSION_PATH};
 use crate::utils::{
@@ -119,7 +120,17 @@ impl Server {
             vec![]
         };
         let media = if args.media.allow_media {
-            Some(MediaConfig::from_args(&args.media)?)
+            let store = match Store::open(&args.media.db_path()) {
+                Ok(store) => {
+                    store.prune(20);
+                    Some(Arc::new(store))
+                }
+                Err(err) => {
+                    warn!("media persistence unavailable, continuing without SQLite: {err}");
+                    None
+                }
+            };
+            Some(MediaConfig::from_args(&args.media, store)?)
         } else {
             None
         };

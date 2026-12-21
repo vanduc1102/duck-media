@@ -388,6 +388,12 @@ impl Server {
         };
         let suffix = relative_path.strip_prefix(MEDIA_PATH).unwrap_or("");
         let parts: Vec<&str> = suffix.split('/').filter(|p| !p.is_empty()).collect();
+        let query_string = req.uri().query().unwrap_or_default().to_string();
+        let query_param = |name: &str| -> Option<String> {
+            form_urlencoded::parse(query_string.as_bytes())
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.into_owned())
+        };
         match parts.as_slice() {
             ["tools"] => match method.as_str() {
                 "GET" | "HEAD" => {
@@ -404,6 +410,56 @@ impl Server {
                         "default": media.profiles.default_id,
                         "profiles": media.profiles.list,
                     });
+                    respond_json(res, StatusCode::OK, &payload, head_only)?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
+            ["scans"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let Some(store) = &media.store else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Persistence is unavailable");
+                        return Ok(());
+                    };
+                    let path = query_param("path").unwrap_or_default();
+                    let scans = store.list_scans(&path);
+                    let payload = serde_json::json!({"scans": scans});
+                    respond_json(res, StatusCode::OK, &payload, head_only)?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
+            ["scans", id] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let Some(store) = &media.store else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Persistence is unavailable");
+                        return Ok(());
+                    };
+                    let Ok(id) = id.parse::<i64>() else {
+                        DuckMediaErrorCode::InvalidMedia.respond(res);
+                        return Ok(());
+                    };
+                    match store.get_scan(id) {
+                        Some(scan) => {
+                            respond_json(res, StatusCode::OK, &scan, head_only)?;
+                        }
+                        None => status_not_found(res),
+                    }
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
+            ["jobs"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let Some(store) = &media.store else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Persistence is unavailable");
+                        return Ok(());
+                    };
+                    let limit = query_param("limit")
+                        .and_then(|v| v.parse::<usize>().ok())
+                        .unwrap_or(50)
+                        .clamp(1, 200);
+                    let payload = serde_json::json!({"jobs": store.list_jobs(limit)});
                     respond_json(res, StatusCode::OK, &payload, head_only)?;
                 }
                 _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),

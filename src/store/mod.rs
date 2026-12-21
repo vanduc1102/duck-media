@@ -1,0 +1,423 @@
+#![allow(dead_code)]
+//! SQLite persistence (`duck-media.db`): probe cache, scan history,
+//! media job history. Generated/history data only — never secrets or users.
+//! Failures degrade to `None` at call sites via the `Option`-returning
+//! helpers; `open` itself returns `Err` so the caller can warn and continue.
+
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::media::probe::MediaInfo;
+use crate::media::CompatEntry;
+
+const SCHEMA_VERSION: i64 = 1;
+
+pub struct Store {
+    conn: Mutex<Connection>,
+}
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("failed to create data dir {}", parent.display()))?;
+        }
+        let conn = Connection::open(path)
+            .with_context(|| format!("failed to open database {}", path.display()))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            bail!(
+                "database {} schema version {version} is newer than this binary supports ({SCHEMA_VERSION})",
+                path.display()
+            );
+        }
+        if version == 0 {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS probe_cache (
+                     path TEXT NOT NULL,
+                     size_bytes INTEGER NOT NULL,
+                     mtime_ms INTEGER NOT NULL,
+                     media_info_json TEXT NOT NULL,
+                     probed_at INTEGER NOT NULL,
+                     PRIMARY KEY (path, size_bytes, mtime_ms)
+                 );
+                 CREATE TABLE IF NOT EXISTS scan_runs (
+                     id INTEGER PRIMARY KEY,
+                     root_rel TEXT NOT NULL,
+                     profile TEXT NOT NULL,
+                     status TEXT NOT NULL,
+                     started_at INTEGER NOT NULL,
+                     finished_at INTEGER,
+                     scanned INTEGER NOT NULL DEFAULT 0,
+                     incompatible INTEGER NOT NULL DEFAULT 0,
+                     skipped INTEGER NOT NULL DEFAULT 0,
+                     error TEXT
+                 );
+                 CREATE TABLE IF NOT EXISTS scan_entries (
+                     run_id INTEGER NOT NULL REFERENCES scan_runs(id) ON DELETE CASCADE,
+                     rel_path TEXT NOT NULL,
+                     compatible INTEGER NOT NULL,
+                     reasons_json TEXT NOT NULL,
+                     suggested_action TEXT NOT NULL DEFAULT '',
+                     probe_json TEXT NOT NULL DEFAULT '{}'
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_scan_entries_run ON scan_entries(run_id);
+                 CREATE TABLE IF NOT EXISTS media_jobs (
+                     id INTEGER PRIMARY KEY,
+                     action TEXT NOT NULL,
+                     source_rel TEXT NOT NULL,
+                     destination_rel TEXT,
+                     profile TEXT,
+                     language TEXT,
+                     status TEXT NOT NULL,
+                     started_at INTEGER NOT NULL,
+                     finished_at INTEGER,
+                     error TEXT
+                 );",
+            )?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Startup pruning: stale probe rows (files gone), scan runs beyond
+    /// `keep_runs` per root, media jobs older than 90 days.
+    pub fn prune(&self, keep_runs: usize) {
+        let conn = self.lock();
+        let _ = conn.execute(
+            "DELETE FROM media_jobs WHERE finished_at IS NOT NULL AND finished_at < ?1",
+            params![now_ms() - 90 * 24 * 60 * 60 * 1000],
+        );
+        let mut stmt = match conn.prepare("SELECT DISTINCT root_rel FROM scan_runs") {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        let roots: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
+        drop(stmt);
+        for root in roots {
+            let _ = conn.execute(
+                "DELETE FROM scan_runs WHERE root_rel = ?1 AND id NOT IN \
+                 (SELECT id FROM scan_runs WHERE root_rel = ?1 ORDER BY id DESC LIMIT ?2)",
+                params![root, keep_runs as i64],
+            );
+        }
+        let mut stmt = match conn.prepare("SELECT path FROM probe_cache") {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        let paths: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
+        drop(stmt);
+        for path in paths {
+            if !Path::new(&path).exists() {
+                let _ = conn.execute("DELETE FROM probe_cache WHERE path = ?1", params![path]);
+            }
+        }
+    }
+
+    pub fn get_probe(&self, path: &str, size_bytes: u64, mtime_ms: i64) -> Option<MediaInfo> {
+        let conn = self.lock();
+        let json: String = conn
+            .query_row(
+                "SELECT media_info_json FROM probe_cache \
+                 WHERE path = ?1 AND size_bytes = ?2 AND mtime_ms = ?3",
+                params![path, size_bytes as i64, mtime_ms],
+                |r| r.get(0),
+            )
+            .ok()?;
+        serde_json::from_str(&json).ok()
+    }
+
+    pub fn put_probe(&self, path: &str, size_bytes: u64, mtime_ms: i64, info: &MediaInfo) {
+        if let Ok(json) = serde_json::to_string(info) {
+            let conn = self.lock();
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO probe_cache (path, size_bytes, mtime_ms, media_info_json, probed_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![path, size_bytes as i64, mtime_ms, json, now_ms()],
+            );
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_scan(
+        &self,
+        root_rel: &str,
+        profile: &str,
+        status: &str,
+        started_at: i64,
+        finished_at: i64,
+        scanned: u64,
+        incompatible: u64,
+        skipped: u64,
+        error: Option<&str>,
+        entries: &[CompatEntry],
+    ) -> Option<i64> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().ok()?;
+        tx.execute(
+            "INSERT INTO scan_runs (root_rel, profile, status, started_at, finished_at, scanned, incompatible, skipped, error) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                root_rel,
+                profile,
+                status,
+                started_at,
+                finished_at,
+                scanned as i64,
+                incompatible as i64,
+                skipped as i64,
+                error
+            ],
+        )
+        .ok()?;
+        let run_id = tx.last_insert_rowid();
+        for entry in entries {
+            let reasons = serde_json::to_string(&entry.reasons).unwrap_or_else(|_| "[]".into());
+            let probe = serde_json::to_string(&entry.probe).unwrap_or_else(|_| "{}".into());
+            tx.execute(
+                "INSERT INTO scan_entries (run_id, rel_path, compatible, reasons_json, suggested_action, probe_json) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    run_id,
+                    entry.path,
+                    entry.compatible as i64,
+                    reasons,
+                    entry.suggested_action,
+                    probe
+                ],
+            )
+            .ok()?;
+        }
+        tx.commit().ok()?;
+        Some(run_id)
+    }
+
+    pub fn list_scans(&self, root_rel: &str) -> Vec<Value> {
+        let conn = self.lock();
+        let mut stmt = match conn.prepare(
+            "SELECT id, root_rel, profile, status, started_at, finished_at, scanned, incompatible, skipped, error \
+             FROM scan_runs WHERE root_rel = ?1 ORDER BY id DESC LIMIT 50",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map(params![root_rel], |r| {
+                Ok(json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "root": r.get::<_, String>(1)?,
+                    "profile": r.get::<_, String>(2)?,
+                    "status": r.get::<_, String>(3)?,
+                    "started_at": r.get::<_, i64>(4)?,
+                    "finished_at": r.get::<_, Option<i64>>(5)?,
+                    "scanned": r.get::<_, i64>(6)?,
+                    "incompatible": r.get::<_, i64>(7)?,
+                    "skipped": r.get::<_, i64>(8)?,
+                    "error": r.get::<_, Option<String>>(9)?,
+                }))
+            })
+            .ok();
+        rows.map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn get_scan(&self, id: i64) -> Option<Value> {
+        let conn = self.lock();
+        let run = conn
+            .query_row(
+                "SELECT id, root_rel, profile, status, scanned, incompatible, skipped FROM scan_runs WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(json!({
+                        "id": r.get::<_, i64>(0)?,
+                        "root": r.get::<_, String>(1)?,
+                        "profile": r.get::<_, String>(2)?,
+                        "status": r.get::<_, String>(3)?,
+                        "scanned": r.get::<_, i64>(4)?,
+                        "incompatible": r.get::<_, i64>(5)?,
+                        "skipped": r.get::<_, i64>(6)?,
+                    }))
+                },
+            )
+            .ok()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT rel_path, compatible, reasons_json, suggested_action, probe_json \
+                 FROM scan_entries WHERE run_id = ?1 ORDER BY rel_path",
+            )
+            .ok()?;
+        let entries: Vec<Value> = stmt
+            .query_map(params![id], |r| {
+                let reasons_raw: String = r.get(2)?;
+                let probe_raw: String = r.get(4)?;
+                Ok(json!({
+                    "path": r.get::<_, String>(0)?,
+                    "compatible": r.get::<_, i64>(1)? != 0,
+                    "reasons": serde_json::from_str::<Value>(&reasons_raw).unwrap_or(json!([])),
+                    "suggested_action": r.get::<_, String>(3)?,
+                    "probe": serde_json::from_str::<Value>(&probe_raw).unwrap_or(json!({})),
+                }))
+            })
+            .ok()?
+            .flatten()
+            .collect();
+        let mut run = run;
+        run["entries"] = json!(entries);
+        Some(run)
+    }
+
+    pub fn start_job(
+        &self,
+        action: &str,
+        source_rel: &str,
+        destination_rel: Option<&str>,
+        profile: Option<&str>,
+        language: Option<&str>,
+    ) -> Option<i64> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO media_jobs (action, source_rel, destination_rel, profile, language, status, started_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, 'running', ?6)",
+            params![action, source_rel, destination_rel, profile, language, now_ms()],
+        )
+        .ok()?;
+        Some(conn.last_insert_rowid())
+    }
+
+    pub fn finish_job(&self, id: i64, status: &str, error: Option<&str>) {
+        let conn = self.lock();
+        let _ = conn.execute(
+            "UPDATE media_jobs SET status = ?2, finished_at = ?3, error = ?4 WHERE id = ?1",
+            params![id, status, now_ms(), error],
+        );
+    }
+
+    pub fn list_jobs(&self, limit: usize) -> Vec<Value> {
+        let conn = self.lock();
+        let mut stmt = match conn.prepare(
+            "SELECT id, action, source_rel, destination_rel, profile, language, status, started_at, finished_at, error \
+             FROM media_jobs ORDER BY id DESC LIMIT ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok(json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "action": r.get::<_, String>(1)?,
+                    "source": r.get::<_, String>(2)?,
+                    "destination": r.get::<_, Option<String>>(3)?,
+                    "profile": r.get::<_, Option<String>>(4)?,
+                    "language": r.get::<_, Option<String>>(5)?,
+                    "status": r.get::<_, String>(6)?,
+                    "started_at": r.get::<_, i64>(7)?,
+                    "finished_at": r.get::<_, Option<i64>>(8)?,
+                    "error": r.get::<_, Option<String>>(9)?,
+                }))
+            })
+            .ok();
+        rows.map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media::ProbeSummary;
+
+    fn temp_store() -> (assert_fs::TempDir, Store) {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn open_is_idempotent_and_probe_roundtrip() {
+        let (dir, store) = temp_store();
+        let path = dir.path().join("duck-media.db");
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let info = MediaInfo {
+            container: "matroska,webm".into(),
+            duration_secs: Some(1.0),
+            size_bytes: 42,
+            ..MediaInfo::default()
+        };
+        store.put_probe("/lib/a.mkv", 42, 7, &info);
+        assert_eq!(store.get_probe("/lib/a.mkv", 42, 7), Some(info));
+        assert_eq!(store.get_probe("/lib/a.mkv", 43, 7), None);
+        assert_eq!(store.get_probe("/lib/a.mkv", 42, 8), None);
+    }
+
+    #[test]
+    fn scan_and_job_roundtrip() {
+        let (_dir, store) = temp_store();
+        let entry = CompatEntry {
+            path: "/a.mkv".into(),
+            compatible: false,
+            reasons: vec![crate::media::Reason::new("x", "why".into())],
+            suggested_action: "normalize".into(),
+            probe: ProbeSummary {
+                container: "matroska".into(),
+                video: vec!["h264".into()],
+                audio: vec!["dts".into()],
+                subtitles: vec![],
+            },
+        };
+        let id = store
+            .save_scan(
+                "/Movies",
+                "lg-safe",
+                "completed",
+                1,
+                2,
+                1,
+                1,
+                0,
+                None,
+                &[entry],
+            )
+            .unwrap();
+        let scans = store.list_scans("/Movies");
+        assert_eq!(scans.len(), 1);
+        assert_eq!(scans[0]["id"], id);
+        let got = store.get_scan(id).unwrap();
+        assert_eq!(got["entries"][0]["path"], "/a.mkv");
+        assert_eq!(got["entries"][0]["compatible"], false);
+
+        let job = store
+            .start_job("normalize", "/a.mkv", Some("/a.mp4"), Some("lg-safe"), None)
+            .unwrap();
+        store.finish_job(job, "completed", None);
+        let jobs = store.list_jobs(10);
+        assert_eq!(jobs[0]["status"], "completed");
+    }
+}
