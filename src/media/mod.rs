@@ -8,6 +8,21 @@ pub mod tools;
 
 use serde::Serialize;
 
+/// File extensions treated as media for scanning/probe purposes.
+pub const MEDIA_EXTENSIONS: &[&str] = &[
+    "mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "mts", "webm", "wmv", "flv", "mpg", "mpeg",
+    "3gp", "ogv",
+];
+
+pub fn is_media_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            let ext = ext.to_lowercase();
+            MEDIA_EXTENSIONS.contains(&ext.as_str())
+        })
+}
+
 use crate::args::MediaArgs;
 use crate::store::Store;
 use std::path::PathBuf;
@@ -58,6 +73,39 @@ pub struct CompatEntry {
     pub reasons: Vec<Reason>,
     pub suggested_action: String,
     pub probe: ProbeSummary,
+}
+
+/// One OpenSubtitles search result.
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
+pub struct SubtitleCandidate {
+    pub id: u64,
+    pub language: String,
+    pub release: String,
+    pub downloads: u64,
+    pub hearing_impaired: bool,
+    pub format: String,
+}
+
+/// Media details attached to a task snapshot (absent for copy/move/info).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MediaSnapshot {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<CompatEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitle_candidates: Vec<SubtitleCandidate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidecars: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(default)]
+    pub already_compatible: bool,
+    pub scanned: u64,
+    pub incompatible: u64,
+    pub skipped: u64,
 }
 
 /// Shared media configuration, built once from `MediaArgs` at startup.

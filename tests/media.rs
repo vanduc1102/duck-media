@@ -4,8 +4,11 @@ mod utils;
 use fixtures::{port, server, wait_for_port, Error, Port, TestServer};
 use reqwest::StatusCode;
 use rstest::rstest;
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 fn ffprobe_available() -> bool {
     Command::new("ffprobe")
@@ -35,6 +38,9 @@ struct MediaServer {
 }
 
 impl MediaServer {
+    fn root(&self) -> &std::path::Path {
+        self._tmpdir.path()
+    }
     fn url(&self) -> String {
         format!("http://localhost:{}/", self.port)
     }
@@ -70,6 +76,75 @@ fn start_media_server() -> Result<Option<MediaServer>, Error> {
         data,
         port,
     }))
+}
+
+fn tasks_url(base: &str) -> String {
+    format!("{base}__duck-media__/tasks")
+}
+
+fn create_task(base: &str, payload: &Value) -> Result<reqwest::blocking::Response, Error> {
+    Ok(reqwest::blocking::Client::new()
+        .post(tasks_url(base))
+        .header("Content-Type", "application/json")
+        .body(serde_json::to_string(payload)?)
+        .send()?)
+}
+
+fn wait_task(base: &str, id: u64) -> Result<Value, Error> {
+    let url = format!("{}/{}", tasks_url(base), id);
+    let start = Instant::now();
+    loop {
+        let text = reqwest::blocking::get(&url)?.text()?;
+        let value: Value = serde_json::from_str(&text)?;
+        let status = value["status"].as_str().unwrap_or_default();
+        if matches!(status, "completed" | "failed" | "canceled") {
+            return Ok(value);
+        }
+        if start.elapsed() > Duration::from_secs(60) {
+            panic!("task {id} did not finish: {value}");
+        }
+        sleep(Duration::from_millis(50));
+    }
+}
+
+fn create_and_wait(base: &str, payload: &Value) -> Result<Value, Error> {
+    let resp = create_task(base, payload)?;
+    let status = resp.status();
+    let body = resp.text()?;
+    assert_eq!(status, StatusCode::CREATED, "create failed: {body}");
+    let created: Value = serde_json::from_str(&body)?;
+    let id = created["id"].as_u64().expect("task id");
+    wait_task(base, id)
+}
+
+fn run_ok(cmd: &mut Command) -> Result<(), Error> {
+    let status = cmd.status()?;
+    assert!(status.success(), "command failed: {status}");
+    Ok(())
+}
+
+/// Generate clips/movie.mkv (h264 + aac + ass subtitle) under the serve root.
+fn generate_library(root: &Path) -> Result<(), Error> {
+    let clips = root.join("clips");
+    std::fs::create_dir_all(&clips)?;
+    let srt = clips.join("subs.srt");
+    std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:00,900\nHello\n\n")?;
+    run_ok(
+        Command::new("ffmpeg")
+            .args(["-y", "-hide_banner", "-loglevel", "error"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "color=c=blue:s=320x240:d=1:r=10"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "sine=frequency=440:d=1"])
+            .arg("-i")
+            .arg(&srt)
+            .args(["-map", "0:v", "-map", "1:a", "-map", "2:s"])
+            .args(["-c:v", "libx264", "-c:a", "aac", "-c:s", "ass"])
+            .arg(clips.join("movie.mkv")),
+    )?;
+    Ok(())
 }
 
 #[rstest]
@@ -122,6 +197,39 @@ fn media_profiles_endpoint_lists_presets() -> Result<(), Error> {
         ids.contains(&"lg-safe") && ids.contains(&"lg-remux"),
         "{ids:?}"
     );
+    Ok(())
+}
+
+#[rstest]
+fn compat_scan_reports_incompatible_and_persists() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    generate_library(server.root())?;
+    let base = server.url();
+
+    let scanned = create_and_wait(&base, &json!({"action": "compat-scan", "source": "/clips"}))?;
+    assert_eq!(scanned["status"], "completed", "{scanned}");
+    let entries = scanned["media"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{scanned}");
+    assert_eq!(entries[0]["compatible"], false);
+    let codes: Vec<&str> = entries[0]["reasons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"container_unsupported"), "{codes:?}");
+    assert!(codes.contains(&"subtitle_styled"), "{codes:?}");
+
+    // Scan persisted to SQLite and readable via the history endpoint.
+    let text = reqwest::blocking::get(format!(
+        "{}__duck-media__/media/scans?path=clips",
+        server.url()
+    ))?
+    .text()?;
+    let scans: Value = serde_json::from_str(&text)?;
+    assert_eq!(scans["scans"].as_array().unwrap().len(), 1, "{scans}");
     Ok(())
 }
 

@@ -11,6 +11,7 @@
 //! plus source removal.
 
 use crate::auth::AccessControl;
+use crate::media::{MediaConfig, MediaSnapshot};
 use anyhow::{anyhow, Context, Result};
 use hyper::Method;
 use indexmap::IndexMap;
@@ -36,6 +37,7 @@ pub const TASKS_PATH: &str = "__duck-media__/tasks";
 
 mod engine;
 mod info;
+mod media;
 
 pub use info::ItemInfo;
 
@@ -56,6 +58,15 @@ pub enum TaskAction {
     /// Compute information about the source entry; for folders the
     /// recursive aggregates are calculated in the background.
     Info,
+    /// Recursively check media files against an LG TV profile.
+    #[serde(rename = "compat-scan")]
+    CompatScan,
+}
+
+impl TaskAction {
+    pub fn is_media(self) -> bool {
+        matches!(self, Self::CompatScan)
+    }
 }
 
 /// How copy/move tasks treat destinations that already exist.
@@ -110,6 +121,9 @@ pub struct TaskSnapshot {
     /// Computed details, present on completed `info` tasks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub info: Option<ItemInfo>,
+    /// Media details, present on media tasks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub percent: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -136,6 +150,8 @@ pub struct TaskSpec {
     /// the creating user may not read.
     pub auth: AccessControl,
     pub serve_root: PathBuf,
+    pub media: Option<Arc<MediaConfig>>,
+    pub profile: Option<String>,
 }
 
 #[derive(Default)]
@@ -148,6 +164,7 @@ struct TaskState {
     files_total: u64,
     skipped: u64,
     info: Option<ItemInfo>,
+    media: Option<MediaSnapshot>,
     percent: Option<u8>,
     error: Option<String>,
     started_at: Option<u64>,
@@ -165,6 +182,8 @@ pub struct Task {
     owner: Option<String>,
     auth: AccessControl,
     serve_root: PathBuf,
+    media: Option<Arc<MediaConfig>>,
+    profile: Option<String>,
     created_at: u64,
     state: Mutex<TaskState>,
     canceled: AtomicBool,
@@ -183,6 +202,8 @@ impl Task {
             owner: spec.owner,
             auth: spec.auth,
             serve_root: spec.serve_root,
+            media: spec.media,
+            profile: spec.profile,
             created_at: now_ms(),
             state: Mutex::new(TaskState::default()),
             canceled: AtomicBool::new(false),
@@ -209,6 +230,7 @@ impl Task {
             files_total: state.files_total,
             skipped: state.skipped,
             info: state.info.clone(),
+            media: state.media.clone(),
             percent: state.percent,
             error: state.error.clone(),
             created_at: self.created_at,
@@ -262,6 +284,10 @@ impl Task {
         self.state().info = Some(info);
     }
 
+    pub(crate) fn set_media(&self, media: MediaSnapshot) {
+        self.state().media = Some(media);
+    }
+
     fn set_totals(&self, bytes_total: u64, files_total: u64) {
         let mut state = self.state();
         state.bytes_total = bytes_total;
@@ -300,7 +326,7 @@ impl Task {
         state.files_total = total;
     }
 
-    fn set_percent(&self, percent: u8) {
+    pub(crate) fn set_percent(&self, percent: u8) {
         let mut state = self.state();
         state.percent = Some(percent.min(100));
     }
@@ -424,6 +450,10 @@ impl TaskManager {
         let is_dir = meta.is_dir();
         let dest_meta = tokio::fs::symlink_metadata(&dst).await.ok();
         let dest_existed = dest_meta.is_some();
+
+        if task.action.is_media() {
+            return self.run_media(task).await;
+        }
 
         if task.action == TaskAction::Info {
             let (bytes, files) = if is_dir {

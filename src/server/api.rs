@@ -202,7 +202,35 @@ impl Server {
         user: Option<String>,
         res: &mut Response,
     ) -> Result<()> {
-        if input.action != TaskAction::Info && !self.args.allow_upload {
+        let is_media = input.action.is_media();
+        if is_media && !self.args.media.allow_media {
+            DuckMediaErrorCode::MediaDisabled.respond(res);
+            return Ok(());
+        }
+        if is_media {
+            if let Some(profile) = &input.profile {
+                let valid = self
+                    .media
+                    .as_ref()
+                    .is_some_and(|m| m.profiles.get(profile).is_some());
+                if !valid {
+                    let ids = self
+                        .media
+                        .as_ref()
+                        .map(|m| m.profiles.ids().join(", "))
+                        .unwrap_or_default();
+                    DuckMediaErrorCode::InvalidMedia.respond_with(
+                        res,
+                        &format!("Unknown media profile '{profile}' (valid: {ids})"),
+                    );
+                    return Ok(());
+                }
+            }
+        }
+        if input.action != TaskAction::Info
+            && input.action != TaskAction::CompatScan
+            && !self.args.allow_upload
+        {
             DuckMediaErrorCode::UploadDisabled.respond(res);
             return Ok(());
         }
@@ -210,14 +238,20 @@ impl Server {
             DuckMediaErrorCode::DeleteDisabled.respond(res);
             return Ok(());
         }
-        let source_rel = match self.resolve_task_path(&input.source) {
-            Some(path) => path,
-            None => {
-                DuckMediaErrorCode::InvalidPath.respond(res);
-                return Ok(());
+        let source_rel = if input.source.trim_matches('/').is_empty()
+            && matches!(input.action, TaskAction::Info | TaskAction::CompatScan)
+        {
+            String::new()
+        } else {
+            match self.resolve_task_path(&input.source) {
+                Some(path) => path,
+                None => {
+                    DuckMediaErrorCode::InvalidPath.respond(res);
+                    return Ok(());
+                }
             }
         };
-        let dest_rel = if input.action == TaskAction::Info {
+        let dest_rel = if matches!(input.action, TaskAction::Info | TaskAction::CompatScan) {
             // Info tasks have no destination; report the source as both.
             source_rel.clone()
         } else {
@@ -235,7 +269,8 @@ impl Server {
             DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         };
-        if input.action != TaskAction::Info
+        if !is_media
+            && input.action != TaskAction::Info
             && (source_abs.starts_with(&dest_abs) || dest_abs.starts_with(&source_abs))
         {
             DuckMediaErrorCode::InvalidTask.respond_with(
@@ -261,7 +296,7 @@ impl Server {
         }
         let source_method = match input.action {
             TaskAction::Move => Method::DELETE,
-            TaskAction::Info => Method::GET,
+            TaskAction::Info | TaskAction::CompatScan => Method::GET,
             TaskAction::Copy => Method::PUT,
         };
         let Some(source_access) = self
@@ -285,7 +320,7 @@ impl Server {
             DuckMediaErrorCode::ReadonlyDescendant.respond(res);
             return Ok(());
         }
-        if input.action != TaskAction::Info {
+        if !matches!(input.action, TaskAction::Info | TaskAction::CompatScan) {
             let Some(dest_access) = self
                 .args
                 .auth
@@ -336,6 +371,8 @@ impl Server {
             conflict: input.conflict,
             auth: self.args.auth.clone(),
             serve_root: self.args.serve_path.clone(),
+            media: self.media.clone(),
+            profile: input.profile.clone(),
         };
         let Some(task) = self.tasks.create(spec) else {
             DuckMediaErrorCode::TooManyTasks.respond(res);
