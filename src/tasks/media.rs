@@ -1,8 +1,9 @@
 //! Media task actions: compat-scan (normalize/convert/subtitles follow).
 
-use super::engine::canceled;
+use super::engine::{canceled, conflict_allows_overwrite};
 use super::info::relative_slash;
 use super::{Task, TaskAction, TaskManager};
+use crate::media::convert;
 use crate::media::probe::{probe_file, MediaInfo};
 use crate::media::profiles::{evaluate, Profile};
 use crate::media::{is_media_file, CompatEntry, MediaConfig, MediaSnapshot, ProbeSummary, Reason};
@@ -16,6 +17,7 @@ impl TaskManager {
     pub(super) async fn run_media(&self, task: &Task) -> Result<()> {
         match task.action {
             TaskAction::CompatScan => self.run_compat_scan(task).await,
+            TaskAction::Normalize | TaskAction::Convert => self.run_convert(task).await,
             _ => unreachable!("run_media called for non-media action"),
         }
     }
@@ -101,6 +103,186 @@ impl TaskManager {
             task.add_files(1);
         }
         finish_scan(task, &config, &profile, "completed", &snapshot, None);
+        Ok(())
+    }
+    async fn run_convert(&self, task: &Task) -> Result<()> {
+        let config = media_config(task)?;
+        let profile = task_profile(task, &config);
+        let src = task.source_abs.clone();
+        let dst = task.destination_abs.clone();
+        let src_meta = tokio::fs::symlink_metadata(&src)
+            .await
+            .with_context(|| format!("source {} is not readable", task.source))?;
+        task.set_running(Some("ffmpeg"));
+
+        let job_id = start_job(task, &config, Some(&profile.id), None);
+        let result = self
+            .run_convert_inner(task, &config, &profile, &src, &dst, &src_meta)
+            .await;
+        match &result {
+            Ok(()) => finish_job(task, &config, job_id, "completed", None),
+            Err(err) if task.is_canceled() => {
+                finish_job(task, &config, job_id, "canceled", Some(&err.to_string()))
+            }
+            Err(err) => finish_job(task, &config, job_id, "failed", Some(&err.to_string())),
+        }
+        result
+    }
+
+    async fn run_convert_inner(
+        &self,
+        task: &Task,
+        config: &Arc<MediaConfig>,
+        profile: &Profile,
+        src: &Path,
+        dst: &Path,
+        src_meta: &std::fs::Metadata,
+    ) -> Result<()> {
+        let toolchain = config.ensure_tools().await?;
+        let ffmpeg = toolchain
+            .ffmpeg
+            .clone()
+            .ok_or_else(|| anyhow!("ffmpeg not available"))?;
+        let ffprobe = toolchain
+            .ffprobe
+            .clone()
+            .ok_or_else(|| anyhow!("ffprobe not available"))?;
+
+        let info = probe_with_cache(task, config, &ffprobe, src, src_meta).await?;
+        let report = evaluate(&info, profile);
+        let mut snapshot = MediaSnapshot {
+            profile: Some(profile.id.clone()),
+            scanned: 1,
+            ..MediaSnapshot::default()
+        };
+
+        if task.action == TaskAction::Normalize && report.compatible {
+            snapshot.already_compatible = true;
+            snapshot.output = Some(task.source.clone());
+            task.set_media(snapshot);
+            task.set_totals(src_meta.len(), 1);
+            task.add_files(1);
+            return Ok(());
+        }
+
+        if let Ok(dest_meta) = tokio::fs::symlink_metadata(dst).await {
+            if dest_meta.is_dir() {
+                anyhow::bail!("destination is a directory");
+            }
+            if dst != src && !conflict_allows_overwrite(task, src_meta, &dest_meta) {
+                snapshot
+                    .warnings
+                    .push("destination exists and conflict policy skips it".into());
+                snapshot.skipped = 1;
+                task.set_media(snapshot);
+                task.add_skipped(1, src_meta.len());
+                return Ok(());
+            }
+        }
+        if let Some(parent) = dst.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+
+        let stem = src
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "output".to_string());
+        let src_dir = src.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let final_sidecar = |lang: &str| src_dir.join(format!("{stem}.{lang}.srt"));
+        let plan = convert::build_plan(
+            src,
+            &convert::partial_mp4_path(dst),
+            &info,
+            profile,
+            config.crf,
+            &|lang| convert::partial_sidecar_path(&final_sidecar(lang)),
+            &final_sidecar,
+        );
+        let retained: Vec<convert::SidecarPlan> = plan
+            .sidecars
+            .iter()
+            .filter(|sc| {
+                !sc.final_path.exists() || task.conflict == super::ConflictPolicy::Overwrite
+            })
+            .cloned()
+            .collect();
+
+        task.set_totals(src_meta.len(), 1);
+        let _permit = config
+            .transcode_sem
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| anyhow!("media concurrency semaphore closed"))?;
+
+        let partial = convert::partial_mp4_path(dst);
+        let run_result = convert::run_ffmpeg(&ffmpeg, &plan.args, info.duration_secs, task).await;
+        if let Err(err) = run_result {
+            let _ = tokio::fs::remove_file(&partial).await;
+            for sc in &plan.sidecars {
+                let _ = tokio::fs::remove_file(&sc.temp_path).await;
+            }
+            return Err(err);
+        }
+
+        let out_meta = tokio::fs::metadata(&partial)
+            .await
+            .context("ffmpeg produced no output file")?;
+        if out_meta.len() == 0 {
+            let _ = tokio::fs::remove_file(&partial).await;
+            anyhow::bail!("ffmpeg produced an empty output file");
+        }
+
+        // Verify the output actually satisfies the profile.
+        let mut warnings = plan.warnings.clone();
+        if plan.video_transcode {
+            warnings.push("video transcoded to H.264 (source codec not in profile)".into());
+        }
+        match probe_file(&ffprobe, &partial).await {
+            Ok(out_info) => {
+                let out_report = evaluate(&out_info, profile);
+                if !out_report.compatible {
+                    for reason in &out_report.reasons {
+                        warnings.push(format!("output still incompatible: {}", reason.message));
+                    }
+                }
+            }
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&partial).await;
+                return Err(err).context("converted output failed verification probe");
+            }
+        }
+
+        tokio::fs::rename(&partial, dst)
+            .await
+            .with_context(|| format!("failed to move output into place at {}", dst.display()))?;
+        let mut done_sidecars = Vec::new();
+        for sc in &retained {
+            if sc.temp_path.exists() {
+                tokio::fs::rename(&sc.temp_path, &sc.final_path).await?;
+                done_sidecars.push(format!(
+                    "/{}",
+                    relative_slash(&task.serve_root, &sc.final_path)
+                ));
+            }
+        }
+        for sc in &plan.sidecars {
+            let _ = tokio::fs::remove_file(&sc.temp_path).await;
+        }
+
+        if task.replace_source && dst != src {
+            tokio::fs::remove_file(src)
+                .await
+                .with_context(|| format!("failed to remove source {}", task.source))?;
+        }
+
+        snapshot.output = Some(task.destination.clone());
+        snapshot.sidecars = done_sidecars;
+        snapshot.warnings = warnings;
+        task.set_media(snapshot);
+        task.add_files(1);
         Ok(())
     }
 }
@@ -239,5 +421,35 @@ fn finish_scan(
             error,
             &snapshot.entries,
         );
+    }
+}
+
+fn start_job(
+    task: &Task,
+    config: &Arc<MediaConfig>,
+    profile: Option<&str>,
+    language: Option<&str>,
+) -> Option<i64> {
+    config.store.as_ref().and_then(|store| {
+        store.start_job(
+            task.action.action_name(),
+            task.source.trim_start_matches('/'),
+            Some(task.destination.trim_start_matches('/')),
+            profile,
+            language,
+        )
+    })
+}
+
+fn finish_job(
+    task: &Task,
+    config: &Arc<MediaConfig>,
+    job_id: Option<i64>,
+    status: &str,
+    error: Option<&str>,
+) {
+    let _ = task;
+    if let (Some(store), Some(id)) = (&config.store, job_id) {
+        store.finish_job(id, status, error);
     }
 }

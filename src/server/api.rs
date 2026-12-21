@@ -252,8 +252,12 @@ impl Server {
             }
         };
         let dest_rel = if matches!(input.action, TaskAction::Info | TaskAction::CompatScan) {
-            // Info tasks have no destination; report the source as both.
+            // Info/scan tasks have no destination; report the source as both.
             source_rel.clone()
+        } else if matches!(input.action, TaskAction::Normalize | TaskAction::Convert)
+            && input.destination.trim().is_empty()
+        {
+            derived_mp4_rel(&source_rel)
         } else {
             match self.resolve_task_path(&input.destination) {
                 Some(path) => path,
@@ -294,9 +298,30 @@ impl Server {
             DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         }
+        if matches!(input.action, TaskAction::Normalize | TaskAction::Convert) && !meta.is_file() {
+            DuckMediaErrorCode::InvalidMedia
+                .respond_with(res, "Invalid Media Request: source must be a media file");
+            return Ok(());
+        }
+        if input.action == TaskAction::Convert {
+            let is_mkv = source_abs
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("mkv"));
+            if !is_mkv {
+                DuckMediaErrorCode::InvalidMedia.respond_with(
+                    res,
+                    "Invalid Media Request: convert requires an .mkv source",
+                );
+                return Ok(());
+            }
+        }
         let source_method = match input.action {
             TaskAction::Move => Method::DELETE,
-            TaskAction::Info | TaskAction::CompatScan => Method::GET,
+            TaskAction::Info
+            | TaskAction::CompatScan
+            | TaskAction::Normalize
+            | TaskAction::Convert => Method::GET,
             TaskAction::Copy => Method::PUT,
         };
         let Some(source_access) = self
@@ -343,6 +368,15 @@ impl Server {
                     DuckMediaErrorCode::DeleteDisabled.respond(res);
                     return Ok(());
                 }
+                if matches!(input.action, TaskAction::Normalize | TaskAction::Convert)
+                    && dest_meta.is_file()
+                    && input.conflict != ConflictPolicy::Skip
+                    && !self.args.allow_delete
+                    && dest_abs != source_abs
+                {
+                    DuckMediaErrorCode::DeleteDisabled.respond(res);
+                    return Ok(());
+                }
                 if dest_meta.is_dir() && dest_access.has_stricter_descendant(AccessPerm::ReadWrite)
                 {
                     DuckMediaErrorCode::ReadonlyDescendant.respond(res);
@@ -361,6 +395,14 @@ impl Server {
             );
             return Ok(());
         }
+        let replace_source = matches!(input.action, TaskAction::Normalize | TaskAction::Convert)
+            && input
+                .replace_source
+                .unwrap_or(input.action == TaskAction::Normalize);
+        if replace_source && !self.args.allow_delete {
+            DuckMediaErrorCode::DeleteDisabled.respond(res);
+            return Ok(());
+        }
         let spec = TaskSpec {
             action: input.action,
             source: format!("/{source_rel}"),
@@ -373,6 +415,7 @@ impl Server {
             serve_root: self.args.serve_path.clone(),
             media: self.media.clone(),
             profile: input.profile.clone(),
+            replace_source,
         };
         let Some(task) = self.tasks.create(spec) else {
             DuckMediaErrorCode::TooManyTasks.respond(res);
@@ -569,5 +612,19 @@ impl Server {
             *res.body_mut() = body_full(output);
         }
         Ok(())
+    }
+}
+
+fn derived_mp4_rel(source_rel: &str) -> String {
+    let path = Path::new(source_rel);
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "output".to_string());
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => {
+            format!("{}/{stem}.mp4", parent.to_string_lossy().trim_matches('/'))
+        }
+        _ => format!("{stem}.mp4"),
     }
 }
