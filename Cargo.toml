@@ -76,6 +76,7 @@ reqwest = { version = "0.13", features = [
     "multipart",
     "rustls",
 ], default-features = false }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 
 [features]
 default = ["tls"]

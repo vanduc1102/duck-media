@@ -1,5 +1,5 @@
 //! Media features: tool detection (initially), then probe/profiles/convert/subtitles.
-// Probe/profile APIs are consumed by the scan task (#6).
+// Probe/profile/store APIs are consumed by the scan/convert tasks (#6/#7).
 #![allow(dead_code)]
 
 pub mod probe;
@@ -9,6 +9,7 @@ pub mod tools;
 use serde::Serialize;
 
 use crate::args::MediaArgs;
+use crate::store::Store;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -29,6 +30,36 @@ impl Reason {
     }
 }
 
+/// Compact probe summary shown in scan reports.
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize)]
+pub struct ProbeSummary {
+    pub container: String,
+    pub video: Vec<String>,
+    pub audio: Vec<String>,
+    pub subtitles: Vec<String>,
+}
+
+impl ProbeSummary {
+    pub fn from_info(info: &probe::MediaInfo) -> Self {
+        Self {
+            container: info.container.clone(),
+            video: info.video.iter().map(|v| v.codec.clone()).collect(),
+            audio: info.audio.iter().map(|a| a.codec.clone()).collect(),
+            subtitles: info.subtitles.iter().map(|s| s.codec.clone()).collect(),
+        }
+    }
+}
+
+/// One file's entry in a compatibility scan report.
+#[derive(Debug, Clone, Serialize)]
+pub struct CompatEntry {
+    pub path: String,
+    pub compatible: bool,
+    pub reasons: Vec<Reason>,
+    pub suggested_action: String,
+    pub probe: ProbeSummary,
+}
+
 /// Shared media configuration, built once from `MediaArgs` at startup.
 pub struct MediaConfig {
     pub ffmpeg_path: Option<PathBuf>,
@@ -39,10 +70,11 @@ pub struct MediaConfig {
     /// Serialises static-tool downloads.
     pub install_lock: Mutex<()>,
     pub profiles: profiles::Profiles,
+    pub store: Option<Arc<Store>>,
 }
 
 impl MediaConfig {
-    pub fn from_args(media: &MediaArgs) -> anyhow::Result<Arc<Self>> {
+    pub fn from_args(media: &MediaArgs, store: Option<Arc<Store>>) -> anyhow::Result<Arc<Self>> {
         let profiles = profiles::load_profiles(media)?;
         Ok(Arc::new(Self {
             ffmpeg_path: media.ffmpeg_path.clone(),
@@ -52,6 +84,7 @@ impl MediaConfig {
             install_missing_tools: media.install_missing_tools,
             install_lock: Mutex::new(()),
             profiles,
+            store,
         }))
     }
 

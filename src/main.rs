@@ -7,6 +7,7 @@ mod logger;
 mod media;
 mod noscript;
 mod server;
+mod store;
 mod tasks;
 mod update;
 mod utils;

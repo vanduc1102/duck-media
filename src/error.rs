@@ -26,6 +26,7 @@ pub enum DuckMediaErrorCode {
     InvalidDestination,
     InvalidTask,
     InvalidCleanup,
+    InvalidMedia,
     // 403
     Forbidden,
     ReadonlyDescendant,
@@ -62,6 +63,7 @@ impl DuckMediaErrorCode {
             InvalidDestination => "invalid-destination",
             InvalidTask => "invalid-task",
             InvalidCleanup => "invalid-cleanup",
+            InvalidMedia => "invalid-media",
             Forbidden => "forbidden",
             ReadonlyDescendant => "readonly-descendant",
             UploadDisabled => "upload-disabled",
@@ -86,7 +88,7 @@ impl DuckMediaErrorCode {
         use DuckMediaErrorCode::*;
         match self {
             InvalidPath | InvalidUploadOffset | InvalidDepth | InvalidDestination | InvalidTask
-            | InvalidCleanup => StatusCode::BAD_REQUEST,
+            | InvalidCleanup | InvalidMedia => StatusCode::BAD_REQUEST,
             Forbidden | ReadonlyDescendant | UploadDisabled | DeleteDisabled | HashDisabled
             | IsADirectory | InternalError | MediaDisabled => StatusCode::FORBIDDEN,
             ArchiveDisabled | TaskNotFound => StatusCode::NOT_FOUND,
@@ -109,6 +111,7 @@ impl DuckMediaErrorCode {
             InvalidDestination => "Invalid Destination",
             InvalidTask => "Invalid Task Request",
             InvalidCleanup => "Invalid Cleanup Request",
+            InvalidMedia => "Invalid Media Request",
             Forbidden => "Forbidden",
             ReadonlyDescendant => "Forbidden: the target directory contains read-only entries",
             UploadDisabled => "Forbidden: upload is disabled",
@@ -151,13 +154,14 @@ mod tests {
     #[test]
     fn codes_are_unique() {
         use DuckMediaErrorCode::*;
-        const ALL: [DuckMediaErrorCode; 23] = [
+        const ALL: [DuckMediaErrorCode; 24] = [
             InvalidPath,
             InvalidUploadOffset,
             InvalidDepth,
             InvalidDestination,
             InvalidTask,
             InvalidCleanup,
+            InvalidMedia,
             Forbidden,
             ReadonlyDescendant,
             UploadDisabled,

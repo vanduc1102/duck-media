@@ -249,6 +249,15 @@ pub fn build_cli() -> Command {
                 .help("YAML file defining a custom media profile"),
         )
         .arg(
+            Arg::new("data-dir")
+                .env("DUCK_MEDIA_DATA_DIR")
+                .hide_env(true)
+                .long("data-dir")
+                .value_parser(value_parser!(PathBuf))
+                .value_name("path")
+                .help("Data directory for the SQLite database and media tools"),
+        )
+        .arg(
             Arg::new("tools-dir")
                 .env("DUCK_MEDIA_TOOLS_DIR")
                 .hide_env(true)
@@ -386,6 +395,7 @@ pub struct MediaArgs {
     #[default(default_media_profile())]
     pub media_profile: String,
     pub media_profile_file: Option<PathBuf>,
+    pub data_dir: Option<PathBuf>,
     pub tools_dir: Option<PathBuf>,
     pub ffmpeg_path: Option<PathBuf>,
     pub ffprobe_path: Option<PathBuf>,
@@ -403,23 +413,34 @@ fn default_media_profile() -> String {
 }
 
 impl MediaArgs {
-    /// Configured tools dir, else `~/.local/share/duck-media/tools`
-    /// (or `$XDG_DATA_HOME/duck-media/tools`), else `./.duck-media/tools`.
-    pub fn tools_dir_path(&self) -> PathBuf {
-        if let Some(path) = &self.tools_dir {
+    /// Configured data dir, else `$XDG_DATA_HOME/duck-media`, else
+    /// `~/.local/share/duck-media`, else `./.duck-media`.
+    pub fn data_dir_path(&self) -> PathBuf {
+        if let Some(path) = &self.data_dir {
             return path.clone();
         }
         if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
             if !xdg.is_empty() {
-                return PathBuf::from(xdg).join("duck-media/tools");
+                return PathBuf::from(xdg).join("duck-media");
             }
         }
         if let Some(home) = std::env::var_os("HOME") {
             if !home.is_empty() {
-                return PathBuf::from(home).join(".local/share/duck-media/tools");
+                return PathBuf::from(home).join(".local/share/duck-media");
             }
         }
-        PathBuf::from(".duck-media/tools")
+        PathBuf::from(".duck-media")
+    }
+
+    pub fn tools_dir_path(&self) -> PathBuf {
+        match &self.tools_dir {
+            Some(path) => path.clone(),
+            None => self.data_dir_path().join("tools"),
+        }
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.data_dir_path().join("duck-media.db")
     }
 }
 
@@ -517,6 +538,9 @@ impl Args {
         }
         if let Some(v) = matches.get_one::<PathBuf>("media-profile-file") {
             args.media.media_profile_file = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<PathBuf>("data-dir") {
+            args.media.data_dir = Some(v.clone());
         }
         if let Some(v) = matches.get_one::<PathBuf>("tools-dir") {
             args.media.tools_dir = Some(v.clone());
