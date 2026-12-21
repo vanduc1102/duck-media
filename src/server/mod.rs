@@ -515,6 +515,9 @@ impl Server {
                         } else {
                             DuckMediaErrorCode::HashDisabled.respond(&mut res);
                         }
+                    } else if has_query_flag(&query_params, "vtt") {
+                        self.handle_send_vtt(path, &query_params, head_only, &mut res)
+                            .await?;
                     } else {
                         self.handle_send_file(path, headers, head_only, &mut res)
                             .await?;

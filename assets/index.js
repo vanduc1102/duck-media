@@ -196,6 +196,10 @@ const ICONS = {
     "download",
     `<path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708z"/>`,
   ),
+  play: bootstrapIcon(
+    "play-fill",
+    `<path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393"/>`,
+  ),
   move: bootstrapIcon(
     "scissors",
     `<path d="M3.5 3.5c-.614-.884-.074-1.962.858-2.5L8 7.226 11.642 1c.932.538 1.472 1.616.858 2.5L8.81 8.61l1.556 2.661a2.5 2.5 0 1 1-.794.637L8 9.73l-1.572 2.177a2.5 2.5 0 1 1-.794-.637L7.19 8.61zm2.5 10a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0m7 0a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0"/>`,
@@ -1622,6 +1626,11 @@ function runContextMenuAction(action, target) {
     case "cleanup":
       document.querySelector(".cleanup-temp")?.click();
       break;
+    case "play": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file) openMediaPlayer(file).catch(() => {});
+      break;
+    }
     case "compat-check": {
       const file = DATA.paths && DATA.paths[index];
       if (file)
@@ -1853,6 +1862,7 @@ function itemContextMenuHtml(index) {
       const canMediaWrite = canWrite && !!file.allow_upload;
       parts.push(contextMenuSeparator());
       parts.push(
+        contextMenuItem("play", ICONS.play, "Play"),
         contextMenuItem("compat-check", ICONS.check, "Check compatibility"),
         contextMenuItem("normalize", ICONS.edit, "Normalize\u2026", {
           disabled: !canMediaWrite,
@@ -5696,8 +5706,64 @@ async function viewLatestScanForPath(relPath) {
   await openStoredScanById(scans[0].id);
 }
 
+async function openMediaPlayer(file) {
+  const video = document.getElementById("playerVideo");
+  const status = document.getElementById("playerStatus");
+  const title = document.getElementById("playerModalLabel");
+  const downloadLink = document.getElementById("playerDownloadLink");
+  if (!video) return;
+  const fileUrl = newUrl(file.name);
+  if (title) title.textContent = file.name;
+  if (downloadLink) {
+    downloadLink.href = fileUrl;
+    downloadLink.setAttribute("target", "_blank");
+    downloadLink.setAttribute("rel", "noopener");
+  }
+  while (video.querySelector("track")) video.querySelector("track").remove();
+  video.src = fileUrl;
+  if (status) status.textContent = "Loading…";
+  const modalEl = document.getElementById("playerModal");
+  bootstrap?.Modal.getOrCreateInstance(modalEl)?.show();
+  try {
+    const rel = joinRootPath(DATA.href, file.name).replace(/^\/+/, "");
+    const res = await fetch(
+      mediaUrl(`media/subtitles/tracks?path=${encodeURIComponent(rel)}`),
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    const tracks = payload.tracks || [];
+    tracks.forEach((track, index) => {
+      const el = document.createElement("track");
+      el.kind = "subtitles";
+      el.label = track.label || track.language || "Subtitle";
+      el.srclang = track.language || "und";
+      const sep = fileUrl.includes("?") ? "&" : "?";
+      el.src = `${fileUrl}${sep}${track.query || ""}`;
+      if (index === 0) {
+        el.default = true;
+      }
+      video.appendChild(el);
+    });
+    if (status) {
+      status.textContent = tracks.length
+        ? `Subtitles available: ${tracks.map((t) => t.label || t.language).join(", ")}`
+        : "No subtitle tracks found for this file.";
+    }
+  } catch (err) {
+    if (status) status.textContent = `Could not load subtitle tracks: ${err.message}`;
+  }
+}
+
 function setupMediaUI() {
   if (!DATA || !DATA.allow_media) return;
+  document.getElementById("playerModal")?.addEventListener("hidden.bs.modal", () => {
+    const video = document.getElementById("playerVideo");
+    if (!video) return;
+    video.pause();
+    while (video.querySelector("track")) video.querySelector("track").remove();
+    video.removeAttribute("src");
+    video.load();
+  });
   document.getElementById("mediaHistory")?.classList.remove("hidden");
   document
     .getElementById("tasksOffcanvas")

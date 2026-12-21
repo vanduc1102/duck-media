@@ -623,6 +623,112 @@ impl Server {
                 }
                 _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
             },
+            ["subtitles", "tracks"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let Some(raw_path) = query_param("path") else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Missing path parameter");
+                        return Ok(());
+                    };
+                    let Some(rel) = self.resolve_task_path(&raw_path) else {
+                        DuckMediaErrorCode::InvalidPath.respond(res);
+                        return Ok(());
+                    };
+                    let Some(abs) = self.join_path(&rel) else {
+                        DuckMediaErrorCode::InvalidPath.respond(res);
+                        return Ok(());
+                    };
+                    if self.guard_root_contained(&abs).await {
+                        status_not_found(res);
+                        return Ok(());
+                    }
+                    if self
+                        .args
+                        .auth
+                        .user_guard(user.as_deref(), &rel, &Method::GET, &self.args.serve_path)
+                        .await
+                        .is_none()
+                    {
+                        DuckMediaErrorCode::Forbidden.respond(res);
+                        return Ok(());
+                    }
+                    let Ok(meta) = fs::symlink_metadata(&abs).await else {
+                        status_not_found(res);
+                        return Ok(());
+                    };
+                    if !meta.is_file() {
+                        status_not_found(res);
+                        return Ok(());
+                    }
+                    let stem = abs
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let media_url = format!("{}{}", self.args.uri_prefix, encode_uri(&rel));
+                    let mut tracks: Vec<serde_json::Value> = Vec::new();
+                    // Sidecar .srt files next to the media file.
+                    let mut sidecars: Vec<(String, String)> = Vec::new();
+                    if let Some(dir) = abs.parent() {
+                        if let Ok(entries) = std::fs::read_dir(dir) {
+                            for entry in entries.flatten() {
+                                let name = entry.file_name().to_string_lossy().into_owned();
+                                if name == format!("{stem}.srt") {
+                                    sidecars.push(("und".into(), "vtt".into()));
+                                } else if let Some(rest) = name.strip_prefix(&format!("{stem}.")) {
+                                    if let Some(lang) = rest.strip_suffix(".srt") {
+                                        if !lang.is_empty() && !lang.contains('.') {
+                                            let query =
+                                                format!("vtt&lang={}", urlencoding::encode(lang));
+                                            sidecars.push((lang.to_string(), query));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    sidecars.sort();
+                    sidecars.dedup();
+                    for (lang, query) in sidecars {
+                        tracks.push(serde_json::json!({
+                            "kind": "sidecar",
+                            "language": lang,
+                            "label": format!("{lang} (sidecar)"),
+                            "query": query,
+                            "url": format!("{media_url}?{query}"),
+                        }));
+                    }
+                    // Embedded text subtitle streams (best-effort ffprobe).
+                    if let Some(ffprobe) = media.detect().ffprobe {
+                        if let Ok(info) = crate::media::probe::probe_file(&ffprobe, &abs).await {
+                            for sub in info.subtitles {
+                                if crate::media::convert::is_text_subtitle_codec(&sub.codec) {
+                                    let lang = sub
+                                        .language
+                                        .clone()
+                                        .filter(|l| !l.is_empty())
+                                        .unwrap_or_else(|| "und".into());
+                                    let label = sub
+                                        .title
+                                        .clone()
+                                        .filter(|t| !t.trim().is_empty())
+                                        .unwrap_or_else(|| format!("{lang} ({})", sub.codec));
+                                    let query = format!("vtt&track={}", sub.index);
+                                    tracks.push(serde_json::json!({
+                                        "kind": "embedded",
+                                        "language": lang,
+                                        "label": label,
+                                        "query": query,
+                                        "url": format!("{media_url}?{query}"),
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                    let payload = serde_json::json!({"tracks": tracks});
+                    respond_json(res, StatusCode::OK, &payload, head_only)?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
             ["scans"] => match method.as_str() {
                 "GET" | "HEAD" => {
                     let Some(store) = &media.store else {
