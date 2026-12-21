@@ -398,6 +398,16 @@ impl Server {
                 }
                 _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
             },
+            ["profiles"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let payload = serde_json::json!({
+                        "default": media.profiles.default_id,
+                        "profiles": media.profiles.list,
+                    });
+                    respond_json(res, StatusCode::OK, &payload, head_only)?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
             ["tools", "install"] => {
                 if method != Method::POST {
                     DuckMediaErrorCode::MethodNotAllowed.respond(res);

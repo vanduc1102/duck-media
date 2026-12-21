@@ -119,7 +119,7 @@ impl Server {
             vec![]
         };
         let media = if args.media.allow_media {
-            Some(MediaConfig::from_args(&args.media))
+            Some(MediaConfig::from_args(&args.media)?)
         } else {
             None
         };

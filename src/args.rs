@@ -232,6 +232,23 @@ pub fn build_cli() -> Command {
                 .help("Allow media features (compatibility check, normalize, convert, subtitles)"),
         )
         .arg(
+            Arg::new("media-profile")
+                .env("DUCK_MEDIA_MEDIA_PROFILE")
+                .hide_env(true)
+                .long("media-profile")
+                .value_name("id")
+                .help("Default LG TV compatibility profile [default: lg-safe]"),
+        )
+        .arg(
+            Arg::new("media-profile-file")
+                .env("DUCK_MEDIA_MEDIA_PROFILE_FILE")
+                .hide_env(true)
+                .long("media-profile-file")
+                .value_parser(value_parser!(PathBuf))
+                .value_name("path")
+                .help("YAML file defining a custom media profile"),
+        )
+        .arg(
             Arg::new("tools-dir")
                 .env("DUCK_MEDIA_TOOLS_DIR")
                 .hide_env(true)
@@ -366,6 +383,9 @@ pub struct Args {
 #[serde(rename_all = "kebab-case")]
 pub struct MediaArgs {
     pub allow_media: bool,
+    #[default(default_media_profile())]
+    pub media_profile: String,
+    pub media_profile_file: Option<PathBuf>,
     pub tools_dir: Option<PathBuf>,
     pub ffmpeg_path: Option<PathBuf>,
     pub ffprobe_path: Option<PathBuf>,
@@ -376,6 +396,10 @@ pub struct MediaArgs {
 
 fn default_install_tools() -> bool {
     true
+}
+
+fn default_media_profile() -> String {
+    "lg-safe".to_string()
 }
 
 impl MediaArgs {
@@ -487,6 +511,12 @@ impl Args {
         }
         if !args.media.allow_media {
             args.media.allow_media = allow_all || matches.get_flag("allow-media");
+        }
+        if let Some(v) = matches.get_one::<String>("media-profile") {
+            args.media.media_profile.clone_from(v);
+        }
+        if let Some(v) = matches.get_one::<PathBuf>("media-profile-file") {
+            args.media.media_profile_file = Some(v.clone());
         }
         if let Some(v) = matches.get_one::<PathBuf>("tools-dir") {
             args.media.tools_dir = Some(v.clone());
