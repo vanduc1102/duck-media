@@ -95,6 +95,16 @@ A scan reports machine-readable reasons (`container_unsupported`,
    download. The subtitle lands as `<stem>.<lang>.srt` next to the video
    and is never overwritten under the default `skip` conflict policy.
 
+The dialog's **API endpoint** (prefilled with
+`https://api.opensubtitles.com/api/v1`), **username**, and **password**
+fields can be saved with *Save settings*: they persist in the server's
+SQLite database, are prefilled next time, and apply to every
+search/download without a restart (saved DB values override
+config/env). The password is write-only — it is never sent back by the
+settings API (the field just shows a "saved" placeholder), and leaving
+it blank when saving keeps the existing one. The API key itself stays
+server config/env-only.
+
 Search uses the OpenSubtitles file hash first, then a filename fallback —
 always skim the release name before downloading.
 
@@ -118,7 +128,10 @@ Resolution order for `ffmpeg`/`ffprobe`/`mkvmerge`:
 `<data-dir>/duck-media.db` (SQLite, default `~/.local/share/duck-media/`)
 stores the ffprobe cache (keyed by path+size+mtime, so unchanged files
 aren't re-probed), compatibility scan history, and normalize/convert/
-subtitle job history. It contains no secrets or user accounts. If the DB
+subtitle job history, plus the OpenSubtitles settings you save from the
+subtitle dialog (endpoint/username/password — the one deliberate
+saved-secret exception, never returned by the API). It contains no
+other secrets or user accounts. If the DB
 is corrupt/unwritable the server warns and continues in-memory.
 
 ## Limitations

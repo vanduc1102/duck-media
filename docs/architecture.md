@@ -45,7 +45,9 @@ pollable, and cancellable. Media snapshots carry an extra optional
   startup only (`src/args.rs`); never written back.
 - SQLite (`src/store/`, `#13`): `<data-dir>/duck-media.db` holds the
   probe cache, scan history, and media job history. Generated/history
-  data only — no secrets, no users. If the DB cannot be opened the
+  data only — no users, and no secrets other than the OpenSubtitles
+  password the user explicitly saves from the subtitle dialog (#30;
+  write-only via the settings API). If the DB cannot be opened the
   server warns and continues in-memory.
 
 ## Assets / UI

@@ -38,6 +38,23 @@ impl OpenSubtitlesClient {
         })
     }
 
+    /// Override endpoint/credentials from user-saved settings (#30).
+    /// `None` components keep the constructor (config/env) values.
+    pub fn apply_settings(
+        &mut self,
+        base_url: String,
+        username: Option<String>,
+        password: Option<String>,
+    ) {
+        self.base_url = base_url;
+        if username.is_some() {
+            self.username = username;
+        }
+        if password.is_some() {
+            self.password = password;
+        }
+    }
+
     async fn login(&self) -> Result<Option<String>> {
         let (Some(user), Some(pass)) = (&self.username, &self.password) else {
             return Ok(None);

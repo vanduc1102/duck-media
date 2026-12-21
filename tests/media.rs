@@ -53,22 +53,32 @@ impl Drop for MediaServer {
     }
 }
 
-fn start_media_server() -> Result<Option<MediaServer>, Error> {
+fn spawn_media_child(
+    serve: &Path,
+    data: &Path,
+    port: &Port,
+    extra_args: &[&str],
+) -> Result<Child, Error> {
+    Ok(Command::new(assert_cmd::cargo::cargo_bin!())
+        .arg(serve)
+        .arg("-p")
+        .arg(port.to_string())
+        .args(["-A", "--allow-media", "--data-dir"])
+        .arg(data)
+        .args(extra_args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?)
+}
+
+fn start_media_server_with(extra_args: &[&str]) -> Result<Option<MediaServer>, Error> {
     if !ffprobe_available() || !ffmpeg_available() {
         return Ok(None);
     }
     let tmpdir = assert_fs::TempDir::new()?;
     let data = assert_fs::TempDir::new()?;
     let port = port();
-    let child = Command::new(assert_cmd::cargo::cargo_bin!())
-        .arg(tmpdir.path())
-        .arg("-p")
-        .arg(port.to_string())
-        .args(["-A", "--allow-media", "--data-dir"])
-        .arg(data.path())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
+    let child = spawn_media_child(tmpdir.path(), data.path(), &port, extra_args)?;
     wait_for_port(&port);
     Ok(Some(MediaServer {
         child,
@@ -76,6 +86,65 @@ fn start_media_server() -> Result<Option<MediaServer>, Error> {
         data,
         port,
     }))
+}
+
+fn start_media_server() -> Result<Option<MediaServer>, Error> {
+    start_media_server_with(&[])
+}
+
+impl MediaServer {
+    fn restart(&mut self, extra_args: &[&str]) -> Result<(), Error> {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.child = spawn_media_child(
+            self._tmpdir.path(),
+            self.data.path(),
+            &self.port,
+            extra_args,
+        )?;
+        wait_for_port(&self.port);
+        Ok(())
+    }
+}
+
+/// One-shot-per-request mock OpenSubtitles API returning no subtitles.
+struct MockOpensubtitles {
+    url: String,
+    hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+fn start_mock_opensubtitles() -> MockOpensubtitles {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let counter = hits.clone();
+    std::thread::spawn(move || loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                counter.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 4096];
+                let _ = stream.read(&mut buf);
+                let body = r#"{"data":[]}"#;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => break,
+        }
+    });
+    MockOpensubtitles {
+        url: format!("http://{addr}/api/v1"),
+        hits,
+    }
 }
 
 fn tasks_url(base: &str) -> String {
@@ -340,6 +409,76 @@ fn convert_mkv_to_mp4_and_cancel_cleans_partial() -> Result<(), Error> {
             "partial files left behind: {leftovers:?}"
         );
     }
+    Ok(())
+}
+
+#[rstest]
+fn subtitle_settings_saved_persist_and_are_used() -> Result<(), Error> {
+    use std::sync::atomic::Ordering;
+    let mock = start_mock_opensubtitles();
+    let extra = ["--opensubtitles-api-key", "test-key"];
+    let Some(mut server) = start_media_server_with(&extra)? else {
+        return Ok(());
+    };
+    std::fs::write(server.root().join("movie.mkv"), b"not really media")?;
+    let settings_url = format!("{}__duck-media__/media/subtitles/settings", server.url());
+    let client = reqwest::blocking::Client::new();
+
+    // Invalid endpoint is rejected.
+    let bad = client
+        .post(&settings_url)
+        .json(&json!({"base_url": "ftp://example.invalid/api"}))
+        .send()?;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        bad.headers().get("x-duck-media-error-code").unwrap(),
+        "invalid-media"
+    );
+
+    // Save endpoint + credentials; password never comes back.
+    let saved = client
+        .post(&settings_url)
+        .json(&json!({
+            "base_url": mock.url.clone(),
+            "username": "alice",
+            "password": "secret1",
+        }))
+        .send()?;
+    assert_eq!(saved.status(), StatusCode::OK);
+    let text = saved.text()?;
+    assert!(!text.contains("secret1"), "password leaked: {text}");
+    let saved: Value = serde_json::from_str(&text)?;
+    assert_eq!(saved["base_url"], mock.url);
+    assert_eq!(saved["username"], "alice");
+    assert_eq!(saved["has_password"], true);
+
+    // Persist across a restart (same data dir).
+    server.restart(&extra)?;
+    let text = reqwest::blocking::get(&settings_url)?.text()?;
+    assert!(!text.contains("secret1"), "password leaked: {text}");
+    let loaded: Value = serde_json::from_str(&text)?;
+    assert_eq!(loaded["base_url"], mock.url);
+    assert_eq!(loaded["username"], "alice");
+    assert_eq!(loaded["has_password"], true);
+
+    // Search uses the saved endpoint (mock), not the public API.
+    let finished = create_and_wait(
+        &server.url(),
+        &json!({"action": "subtitle-search", "source": "/movie.mkv"}),
+    )?;
+    assert_eq!(finished["status"], "completed", "{finished}");
+    // Empty candidate lists are omitted from the snapshot JSON.
+    assert_eq!(
+        finished["media"]["subtitle_candidates"]
+            .as_array()
+            .map(|a| a.len())
+            .unwrap_or(0),
+        0
+    );
+    assert!(
+        mock.hits.load(Ordering::SeqCst) >= 1,
+        "mock endpoint not used"
+    );
     Ok(())
 }
 
