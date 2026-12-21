@@ -34,6 +34,7 @@ pub enum DuckMediaErrorCode {
     HashDisabled,
     IsADirectory,
     InternalError,
+    MediaDisabled,
     // 404
     ArchiveDisabled,
     TaskNotFound,
@@ -66,6 +67,7 @@ impl DuckMediaErrorCode {
             HashDisabled => "hash-disabled",
             IsADirectory => "is-a-directory",
             InternalError => "internal-error",
+            MediaDisabled => "media-disabled",
             ArchiveDisabled => "archive-disabled",
             TaskNotFound => "task-not-found",
             MissingUploadOffset => "missing-upload-offset",
@@ -83,7 +85,7 @@ impl DuckMediaErrorCode {
             InvalidPath | InvalidUploadOffset | InvalidDepth | InvalidDestination | InvalidTask
             | InvalidCleanup => StatusCode::BAD_REQUEST,
             Forbidden | ReadonlyDescendant | UploadDisabled | DeleteDisabled | HashDisabled
-            | IsADirectory | InternalError => StatusCode::FORBIDDEN,
+            | IsADirectory | InternalError | MediaDisabled => StatusCode::FORBIDDEN,
             ArchiveDisabled | TaskNotFound => StatusCode::NOT_FOUND,
             MissingUploadOffset | AlreadyExists | MethodNotAllowed => {
                 StatusCode::METHOD_NOT_ALLOWED
@@ -110,6 +112,7 @@ impl DuckMediaErrorCode {
             HashDisabled => "Forbidden: hash is disabled",
             IsADirectory => "Forbidden: target is a directory",
             InternalError => "Forbidden: failed to access the directory",
+            MediaDisabled => "Forbidden: media features are disabled (start with --allow-media)",
             ArchiveDisabled => "Not Found",
             TaskNotFound => "Task Not Found",
             MissingUploadOffset => "",
@@ -143,7 +146,7 @@ mod tests {
     #[test]
     fn codes_are_unique() {
         use DuckMediaErrorCode::*;
-        const ALL: [DuckMediaErrorCode; 21] = [
+        const ALL: [DuckMediaErrorCode; 22] = [
             InvalidPath,
             InvalidUploadOffset,
             InvalidDepth,
@@ -157,6 +160,7 @@ mod tests {
             HashDisabled,
             IsADirectory,
             InternalError,
+            MediaDisabled,
             ArchiveDisabled,
             TaskNotFound,
             MissingUploadOffset,
