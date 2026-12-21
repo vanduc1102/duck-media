@@ -409,11 +409,17 @@ fn subtitle_client(config: &Arc<MediaConfig>) -> Result<OpenSubtitlesClient> {
                 "opensubtitles_not_configured: set --opensubtitles-api-key (create one at opensubtitles.com)"
             )
         })?;
-    OpenSubtitlesClient::new(
+    let mut client = OpenSubtitlesClient::new(
         api_key,
         config.opensubtitles_username.clone(),
         config.opensubtitles_password.clone(),
-    )
+    )?;
+    // User-saved settings (#30) override config/env without a restart.
+    if let Some(store) = &config.store {
+        let saved = store.opensubtitles_settings();
+        client.apply_settings(saved.base_url, saved.username, saved.password);
+    }
+    Ok(client)
 }
 
 fn display_path(task: &Task, path: &Path) -> String {

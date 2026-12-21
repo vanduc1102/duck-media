@@ -1,6 +1,9 @@
 #![allow(dead_code)]
 //! SQLite persistence (`duck-media.db`): probe cache, scan history,
-//! media job history. Generated/history data only — never secrets or users.
+//! media job history, and user-saved settings. The one deliberate
+//! exception to "no secrets in the DB" is the OpenSubtitles password
+//! the user explicitly saves from the subtitle dialog (#30): it is
+//! stored locally in this file and never returned by any API.
 //! Failures degrade to `None` at call sites via the `Option`-returning
 //! helpers; `open` itself returns `Err` so the caller can warn and continue.
 
@@ -14,7 +17,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::media::probe::MediaInfo;
 use crate::media::CompatEntry;
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+
+const SETTINGS_TABLE_SQL: &str = "CREATE TABLE IF NOT EXISTS settings (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL,
+     updated_at INTEGER NOT NULL
+ );";
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -89,6 +98,10 @@ impl Store {
                      error TEXT
                  );",
             )?;
+            conn.execute_batch(SETTINGS_TABLE_SQL)?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        } else if version == 1 {
+            conn.execute_batch(SETTINGS_TABLE_SQL)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         Ok(Self {
@@ -346,6 +359,79 @@ impl Store {
         rows.map(|rows| rows.flatten().collect())
             .unwrap_or_default()
     }
+
+    pub fn get_setting(&self, key: &str) -> Option<String> {
+        self.lock()
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .ok()
+    }
+
+    /// `None`/empty deletes the row; otherwise replaces the value.
+    pub fn set_setting(&self, key: &str, value: Option<&str>) {
+        let conn = self.lock();
+        match value {
+            Some(v) if !v.is_empty() => {
+                let _ = conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)",
+                    params![key, v, now_ms()],
+                );
+            }
+            _ => {
+                let _ = conn.execute("DELETE FROM settings WHERE key = ?1", params![key]);
+            }
+        }
+    }
+
+    /// Saved OpenSubtitles connection settings with defaults applied.
+    /// `base_url` is Some("")-cleared back to the public default constant.
+    pub fn opensubtitles_settings(&self) -> OpensubtitlesSettings {
+        OpensubtitlesSettings {
+            base_url: self
+                .get_setting(KEY_OS_BASE_URL)
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| crate::media::subtitles::DEFAULT_BASE_URL.to_string()),
+            username: self.get_setting(KEY_OS_USERNAME).filter(|v| !v.is_empty()),
+            password: self.get_setting(KEY_OS_PASSWORD).filter(|v| !v.is_empty()),
+        }
+    }
+
+    /// Save settings from the subtitle dialog. `Some("")` for base_url
+    /// resets to the default; `Some("")`/None for password keeps the
+    /// existing saved password; empty username clears it.
+    pub fn save_opensubtitles_settings(
+        &self,
+        base_url: Option<&str>,
+        username: Option<&str>,
+        password: Option<&str>,
+    ) {
+        if let Some(v) = base_url {
+            self.set_setting(KEY_OS_BASE_URL, Some(v.trim().trim_end_matches('/')));
+        }
+        if let Some(v) = username {
+            self.set_setting(KEY_OS_USERNAME, Some(v.trim()));
+        }
+        if let Some(v) = password {
+            if !v.is_empty() {
+                self.set_setting(KEY_OS_PASSWORD, Some(v));
+            }
+        }
+    }
+}
+
+const KEY_OS_BASE_URL: &str = "opensubtitles_base_url";
+const KEY_OS_USERNAME: &str = "opensubtitles_username";
+const KEY_OS_PASSWORD: &str = "opensubtitles_password";
+
+/// OpenSubtitles connection settings as saved by the user (#30).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OpensubtitlesSettings {
+    pub base_url: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
 }
 
 #[cfg(test)]
@@ -419,5 +505,61 @@ mod tests {
         store.finish_job(job, "completed", None);
         let jobs = store.list_jobs(10);
         assert_eq!(jobs[0]["status"], "completed");
+    }
+
+    #[test]
+    fn opensubtitles_settings_roundtrip_and_defaults() {
+        let (_dir, store) = temp_store();
+        let initial = store.opensubtitles_settings();
+        assert_eq!(initial.base_url, crate::media::subtitles::DEFAULT_BASE_URL);
+        assert_eq!(initial.username, None);
+        assert_eq!(initial.password, None);
+
+        store.save_opensubtitles_settings(
+            Some("http://127.0.0.1:9999/api/v1/"),
+            Some("alice"),
+            Some("secret1"),
+        );
+        let saved = store.opensubtitles_settings();
+        assert_eq!(saved.base_url, "http://127.0.0.1:9999/api/v1");
+        assert_eq!(saved.username.as_deref(), Some("alice"));
+        assert_eq!(saved.password.as_deref(), Some("secret1"));
+
+        // Blank password keeps the saved one; empty username clears it.
+        store.save_opensubtitles_settings(None, Some(""), Some(""));
+        let kept = store.opensubtitles_settings();
+        assert_eq!(kept.password.as_deref(), Some("secret1"));
+        assert_eq!(kept.username, None);
+
+        // Empty base_url resets to the default.
+        store.save_opensubtitles_settings(Some(""), None, None);
+        assert_eq!(
+            store.opensubtitles_settings().base_url,
+            crate::media::subtitles::DEFAULT_BASE_URL
+        );
+    }
+
+    #[test]
+    fn migrates_v1_database_to_v2() {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let path = dir.path().join("t.db");
+        {
+            let store = Store::open(&path).unwrap();
+            store.set_setting("k", Some("v"));
+        }
+        // Pretend this is a v1 database without the settings table.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "user_version", 1).unwrap();
+            conn.execute_batch("DROP TABLE settings").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let version: i64 = store
+            .lock()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        store.set_setting("k2", Some("v2"));
+        assert_eq!(store.get_setting("k2").as_deref(), Some("v2"));
     }
 }

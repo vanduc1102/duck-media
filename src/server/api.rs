@@ -542,6 +542,84 @@ impl Server {
                 }
                 _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
             },
+            ["subtitles", "settings"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let Some(store) = &media.store else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Persistence is unavailable");
+                        return Ok(());
+                    };
+                    let saved = store.opensubtitles_settings();
+                    let payload = serde_json::json!({
+                        "base_url": saved.base_url,
+                        "username": saved.username.unwrap_or_default(),
+                        "has_password": saved.password.is_some(),
+                    });
+                    respond_json(res, StatusCode::OK, &payload, head_only)?;
+                }
+                "POST" => {
+                    let Some(store) = &media.store else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Persistence is unavailable");
+                        return Ok(());
+                    };
+                    let can_save = self
+                        .args
+                        .auth
+                        .user_guard(user.as_deref(), "", &Method::POST, &self.args.serve_path)
+                        .await
+                        .is_some_and(|access| access.perm().readwrite());
+                    if !can_save {
+                        DuckMediaErrorCode::Forbidden.respond(res);
+                        return Ok(());
+                    }
+                    let body = req.into_body().collect().await?.to_bytes();
+                    if body.len() > 64 * 1024 {
+                        DuckMediaErrorCode::InvalidMedia.respond(res);
+                        return Ok(());
+                    }
+                    let input: serde_json::Value = match serde_json::from_slice(&body) {
+                        Ok(v) => v,
+                        Err(_) => {
+                            DuckMediaErrorCode::InvalidMedia.respond(res);
+                            return Ok(());
+                        }
+                    };
+                    let field = |name: &str| -> Option<String> {
+                        input
+                            .get(name)
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string())
+                    };
+                    let base_url = field("base_url");
+                    if let Some(url) = &base_url {
+                        let trimmed = url.trim().trim_end_matches('/');
+                        if !trimmed.is_empty()
+                            && !trimmed.starts_with("http://")
+                            && !trimmed.starts_with("https://")
+                        {
+                            DuckMediaErrorCode::InvalidMedia.respond_with(
+                                res,
+                                "Invalid Media Request: API endpoint must start with http:// or https://",
+                            );
+                            return Ok(());
+                        }
+                    }
+                    store.save_opensubtitles_settings(
+                        base_url.as_deref(),
+                        field("username").as_deref(),
+                        field("password").as_deref(),
+                    );
+                    let saved = store.opensubtitles_settings();
+                    let payload = serde_json::json!({
+                        "base_url": saved.base_url,
+                        "username": saved.username.unwrap_or_default(),
+                        "has_password": saved.password.is_some(),
+                    });
+                    respond_json(res, StatusCode::OK, &payload, false)?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
             ["scans"] => match method.as_str() {
                 "GET" | "HEAD" => {
                     let Some(store) = &media.store else {

@@ -5410,12 +5410,66 @@ function openMediaDialog(kind, sources) {
   const status = document.getElementById("mediaStatusText");
   if (status) status.textContent = "";
   loadMediaProfiles().catch(() => {});
+  if (kind === "subtitles") loadSubtitleSettings().catch(() => {});
   const modalEl = document.getElementById("mediaModal");
   const modal =
     modalEl && window.bootstrap?.Modal
       ? bootstrap.Modal.getOrCreateInstance(modalEl)
       : null;
   modal?.show();
+}
+
+async function loadSubtitleSettings() {
+  try {
+    const res = await fetch(mediaUrl("media/subtitles/settings"));
+    if (!res.ok) return;
+    const saved = await res.json();
+    const endpoint = document.getElementById("mediaApiEndpoint");
+    if (endpoint && saved.base_url) endpoint.value = saved.base_url;
+    const username = document.getElementById("mediaOsUsername");
+    if (username) username.value = saved.username || "";
+    const password = document.getElementById("mediaOsPassword");
+    if (password) {
+      password.value = "";
+      password.placeholder = saved.has_password
+        ? "Password saved (leave blank to keep)"
+        : "Password";
+    }
+  } catch (err) {
+    // Keep the prefilled defaults from the markup.
+  }
+}
+
+async function saveSubtitleSettings() {
+  const status = document.getElementById("mediaStatusText");
+  const baseUrl = document.getElementById("mediaApiEndpoint")?.value.trim();
+  const username = document.getElementById("mediaOsUsername")?.value.trim();
+  const password = document.getElementById("mediaOsPassword")?.value || "";
+  const payload = {};
+  if (baseUrl !== undefined) payload.base_url = baseUrl;
+  if (username !== undefined) payload.username = username;
+  if (password) payload.password = password;
+  try {
+    const res = await fetch(mediaUrl("media/subtitles/settings"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    await assertResOK(res);
+    const saved = await res.json();
+    const passwordEl = document.getElementById("mediaOsPassword");
+    if (passwordEl) {
+      passwordEl.value = "";
+      passwordEl.placeholder = saved.has_password
+        ? "Password saved (leave blank to keep)"
+        : "Password";
+    }
+    if (status) status.textContent = "Subtitle settings saved.";
+    showToast("Subtitle settings saved.", "success");
+  } catch (err) {
+    if (status) status.textContent = `Could not save settings: ${err.message}`;
+    showToast(`Could not save subtitle settings: ${err.message}`, "danger");
+  }
 }
 
 async function mediaSearchSubtitles() {
@@ -5530,6 +5584,11 @@ function setupMediaUI() {
     .getElementById("mediaSubtitleSearchBtn")
     ?.addEventListener("click", () => {
       mediaSearchSubtitles().catch(() => {});
+    });
+  document
+    .getElementById("mediaSettingsSaveBtn")
+    ?.addEventListener("click", () => {
+      saveSubtitleSettings().catch(() => {});
     });
   const reportBody = document.getElementById("mediaReportBody");
   reportBody?.addEventListener("click", async (event) => {
