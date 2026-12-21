@@ -147,6 +147,112 @@ fn start_mock_opensubtitles() -> MockOpensubtitles {
     }
 }
 
+struct FullMock {
+    url: String,
+    search_hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    login_hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    download_hits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+/// Local OpenSubtitles mock supporting search, login, download and a
+/// plain .srt payload (used by the subtitle-fetch tests).
+fn start_full_mock_opensubtitles() -> FullMock {
+    use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let search_hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let login_hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let download_hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let (s, l, d) = (
+        search_hits.clone(),
+        login_hits.clone(),
+        download_hits.clone(),
+    );
+    std::thread::spawn(move || loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut data = Vec::new();
+                let mut buf = [0u8; 4096];
+                let mut header_end = None;
+                let mut content_len = 0usize;
+                loop {
+                    match stream.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            data.extend_from_slice(&buf[..n]);
+                            if header_end.is_none() {
+                                if let Some(pos) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                                    header_end = Some(pos + 4);
+                                    let head = String::from_utf8_lossy(&data[..pos]).to_lowercase();
+                                    for line in head.lines() {
+                                        if let Some(v) = line.strip_prefix("content-length:") {
+                                            content_len = v.trim().parse().unwrap_or(0);
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(end) = header_end {
+                                if data.len() >= end + content_len {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                }
+                let text = String::from_utf8_lossy(&data);
+                let first = text.lines().next().unwrap_or_default().to_string();
+                let method = first.split_whitespace().next().unwrap_or("GET");
+                let path = first.split_whitespace().nth(1).unwrap_or("/");
+                let (status, ctype, body): (&str, &str, Vec<u8>) = if path.contains("/login")
+                    && method == "POST"
+                {
+                    l.fetch_add(1, Ordering::SeqCst);
+                    (
+                        "200 OK",
+                        "application/json",
+                        br#"{"token":"tok-1"}"#.to_vec(),
+                    )
+                } else if path.contains("/subtitles") {
+                    s.fetch_add(1, Ordering::SeqCst);
+                    ("200 OK", "application/json", br#"{"data":[{"attributes":{"language":"en","release":"movie","download_count":42,"hearing_impaired":false,"files":[{"file_id":5,"file_name":"movie.en.srt"}]}}]}"#.to_vec())
+                } else if path.contains("/download") && method == "POST" {
+                    d.fetch_add(1, Ordering::SeqCst);
+                    let body = format!(r#"{{"link":"http://{addr}/file.srt"}}"#);
+                    ("200 OK", "application/json", body.into_bytes())
+                } else if path.contains("/file.srt") {
+                    (
+                        "200 OK",
+                        "text/plain",
+                        b"1\n00:00:00,000 --> 00:00:01,000\nHello fetch\n\n".to_vec(),
+                    )
+                } else {
+                    ("404 Not Found", "text/plain", b"not found".to_vec())
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(&body);
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => break,
+        }
+    });
+    FullMock {
+        url: format!("http://{addr}/api/v1"),
+        search_hits,
+        login_hits,
+        download_hits,
+    }
+}
+
 fn tasks_url(base: &str) -> String {
     format!("{base}__duck-media__/tasks")
 }
@@ -563,6 +669,85 @@ fn tracks_endpoint_and_webvtt_conversion() -> Result<(), Error> {
     // Missing sidecar language -> 404.
     let resp = reqwest::blocking::get(format!("{}clips/movie.mkv?vtt&lang=zz", server.url()))?;
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[rstest]
+fn subtitle_fetch_downloads_only_missing_and_caches_login() -> Result<(), Error> {
+    use std::sync::atomic::Ordering;
+    let mock = start_full_mock_opensubtitles();
+    let tmpdir = assert_fs::TempDir::new()?;
+    let data = assert_fs::TempDir::new()?;
+    let clips = tmpdir.path().join("clips");
+    std::fs::create_dir_all(&clips)?;
+    std::fs::write(clips.join("a.mkv"), b"movie a")?;
+    std::fs::write(clips.join("c.mp4"), b"movie c")?;
+    std::fs::write(clips.join("b.mkv"), b"movie b")?;
+    std::fs::write(
+        clips.join("b.en.srt"),
+        "1\n00:00:00,000 --> 00:00:01,000\nold\n\n",
+    )?;
+    let port = port();
+    let child = spawn_media_child(tmpdir.path(), data.path(), &port, &[])?;
+    wait_for_port(&port);
+    let server = MediaServer {
+        child,
+        _tmpdir: tmpdir,
+        data,
+        port,
+    };
+
+    // Save OpenSubtitles settings (endpoint, key, credentials) in DB.
+    let settings_url = format!("{}__duck-media__/media/subtitles/settings", server.url());
+    let resp = reqwest::blocking::Client::new()
+        .post(&settings_url)
+        .json(&json!({
+            "base_url": mock.url,
+            "api_key": "key",
+            "username": "alice",
+            "password": "pass",
+        }))
+        .send()?;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let finished = create_and_wait(
+        &server.url(),
+        &json!({"action": "subtitle-fetch", "source": "/clips", "languages": "en"}),
+    )?;
+    assert_eq!(finished["status"], "completed", "{finished}");
+    let results = finished["media"]["subtitle_results"].as_array().unwrap();
+    let find = |path: &str| -> Value {
+        results
+            .iter()
+            .find(|r| r["path"] == path)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(find("/clips/a.mkv")["status"], "downloaded");
+    assert_eq!(find("/clips/c.mp4")["status"], "downloaded");
+    assert_eq!(find("/clips/b.mkv")["status"], "exists");
+
+    assert!(clips.join("a.en.srt").is_file());
+    assert!(clips.join("c.en.srt").is_file());
+    assert_eq!(
+        std::fs::read_to_string(clips.join("b.en.srt"))?,
+        "1\n00:00:00,000 --> 00:00:01,000\nold\n\n"
+    );
+    assert_eq!(mock.download_hits.load(Ordering::SeqCst), 2);
+    // Login is cached across downloads within the batch.
+    assert_eq!(mock.login_hits.load(Ordering::SeqCst), 1);
+
+    // Second run: everything exists, nothing searched or downloaded again.
+    let searches_before = mock.search_hits.load(Ordering::SeqCst);
+    let again = create_and_wait(
+        &server.url(),
+        &json!({"action": "subtitle-fetch", "source": "/clips", "languages": "en"}),
+    )?;
+    assert_eq!(again["status"], "completed", "{again}");
+    let results = again["media"]["subtitle_results"].as_array().unwrap();
+    assert!(results.iter().all(|r| r["status"] == "exists"), "{again}");
+    assert_eq!(mock.download_hits.load(Ordering::SeqCst), 2);
+    assert_eq!(mock.search_hits.load(Ordering::SeqCst), searches_before);
     Ok(())
 }
 

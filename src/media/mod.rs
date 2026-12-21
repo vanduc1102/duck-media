@@ -88,6 +88,19 @@ pub struct SubtitleCandidate {
     pub format: String,
 }
 
+/// One per-language outcome of a `subtitle-fetch` batch.
+#[derive(Debug, Clone, Serialize)]
+pub struct SubtitleFetchResult {
+    pub path: String,
+    pub language: String,
+    /// `downloaded`, `exists`, `not_found` or `failed`.
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sidecar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
 /// Media details attached to a task snapshot (absent for copy/move/info).
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct MediaSnapshot {
@@ -101,6 +114,8 @@ pub struct MediaSnapshot {
     pub sidecars: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtitle_results: Vec<SubtitleFetchResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
     #[serde(default)]

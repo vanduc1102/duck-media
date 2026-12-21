@@ -71,6 +71,9 @@ pub enum TaskAction {
     /// Download a chosen subtitle as a sidecar file.
     #[serde(rename = "subtitle-download")]
     SubtitleDownload,
+    /// Batch-download missing subtitle sidecars for a folder/file.
+    #[serde(rename = "subtitle-fetch")]
+    SubtitleFetch,
 }
 
 impl TaskAction {
@@ -84,6 +87,7 @@ impl TaskAction {
             Self::Convert => "convert",
             Self::SubtitleSearch => "subtitle-search",
             Self::SubtitleDownload => "subtitle-download",
+            Self::SubtitleFetch => "subtitle-fetch",
         }
     }
 
@@ -95,6 +99,7 @@ impl TaskAction {
                 | Self::Convert
                 | Self::SubtitleSearch
                 | Self::SubtitleDownload
+                | Self::SubtitleFetch
         )
     }
 }

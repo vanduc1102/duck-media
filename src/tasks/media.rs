@@ -6,8 +6,11 @@ use super::{Task, TaskAction, TaskManager};
 use crate::media::convert;
 use crate::media::probe::{probe_file, MediaInfo};
 use crate::media::profiles::{evaluate, Profile};
-use crate::media::subtitles::{opensubtitles_hash, OpenSubtitlesClient};
-use crate::media::{is_media_file, CompatEntry, MediaConfig, MediaSnapshot, ProbeSummary, Reason};
+use crate::media::subtitles::{opensubtitles_hash, pick_best_candidate, OpenSubtitlesClient};
+use crate::media::{
+    is_media_file, CompatEntry, MediaConfig, MediaSnapshot, ProbeSummary, Reason,
+    SubtitleFetchResult,
+};
 use anyhow::{anyhow, Context, Result};
 use hyper::Method;
 use std::path::{Path, PathBuf};
@@ -21,6 +24,7 @@ impl TaskManager {
             TaskAction::Normalize | TaskAction::Convert => self.run_convert(task).await,
             TaskAction::SubtitleSearch => self.run_subtitle_search(task).await,
             TaskAction::SubtitleDownload => self.run_subtitle_download(task).await,
+            TaskAction::SubtitleFetch => self.run_subtitle_fetch(task).await,
             _ => unreachable!("run_media called for non-media action"),
         }
     }
@@ -386,6 +390,207 @@ impl TaskManager {
             Err(err) => finish_job(task, &config, job_id, "failed", Some(&err.to_string())),
         }
         result
+    }
+    async fn run_subtitle_fetch(&self, task: &Task) -> Result<()> {
+        let config = media_config(task)?;
+        let src = task.source_abs.clone();
+        let meta = tokio::fs::symlink_metadata(&src)
+            .await
+            .with_context(|| format!("source {} is not readable", task.source))?;
+        task.set_running(Some("opensubtitles"));
+        let job_id = start_job(task, &config, None, None);
+        let result = self
+            .run_subtitle_fetch_inner(task, &config, &src, &meta)
+            .await;
+        match &result {
+            Ok(()) => finish_job(task, &config, job_id, "completed", None),
+            Err(err) if task.is_canceled() => {
+                finish_job(task, &config, job_id, "canceled", Some(&err.to_string()))
+            }
+            Err(err) => finish_job(task, &config, job_id, "failed", Some(&err.to_string())),
+        }
+        result
+    }
+
+    async fn run_subtitle_fetch_inner(
+        &self,
+        task: &Task,
+        config: &Arc<MediaConfig>,
+        src: &Path,
+        meta: &std::fs::Metadata,
+    ) -> Result<()> {
+        let client = subtitle_client(config)?;
+        let languages: Vec<String> = if task.languages.is_empty() {
+            config.subtitle_languages.clone()
+        } else {
+            task.languages.clone()
+        };
+        let (files, skipped) = collect_media_files(task, src, meta).await?;
+        task.set_totals(0, files.len() as u64);
+        let mut snapshot = MediaSnapshot {
+            scanned: 0,
+            skipped,
+            ..MediaSnapshot::default()
+        };
+        task.set_media(snapshot.clone());
+        for (path, file_meta) in &files {
+            if task.is_canceled() {
+                return Err(canceled());
+            }
+            let dir = path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "subtitle".to_string());
+            let rel_path = format!("/{}", relative_slash(&task.serve_root, path));
+            let plain_sidecar = dir.join(format!("{stem}.srt")).is_file();
+            let mut missing: Vec<String> = Vec::new();
+            for (idx, lang) in languages.iter().enumerate() {
+                let sidecar = dir.join(format!("{stem}.{lang}.srt"));
+                let exists = sidecar.is_file() || (idx == 0 && plain_sidecar);
+                if exists {
+                    snapshot.subtitle_results.push(SubtitleFetchResult {
+                        path: rel_path.clone(),
+                        language: lang.clone(),
+                        status: "exists".into(),
+                        sidecar: Some(format!("/{}", relative_slash(&task.serve_root, &sidecar))),
+                        message: None,
+                    });
+                } else {
+                    missing.push(lang.clone());
+                }
+            }
+            if missing.is_empty() {
+                snapshot.skipped += 1;
+                snapshot.scanned += 1;
+                task.add_skipped(1, 0);
+                task.set_media(snapshot.clone());
+                continue;
+            }
+            // With access rules, the user needs write access on the media file
+            // to create a sidecar next to it.
+            if task.auth.has_rules() {
+                let rel = relative_slash(&task.serve_root, path);
+                let allowed = task
+                    .auth
+                    .can_access(task.owner.as_deref(), &rel, &Method::PUT, &task.serve_root)
+                    .await;
+                if !allowed {
+                    snapshot
+                        .warnings
+                        .push(format!("no write access: {rel_path}"));
+                    for lang in &missing {
+                        snapshot.subtitle_results.push(SubtitleFetchResult {
+                            path: rel_path.clone(),
+                            language: lang.clone(),
+                            status: "failed".into(),
+                            sidecar: None,
+                            message: Some("permission denied".into()),
+                        });
+                    }
+                    snapshot.scanned += 1;
+                    snapshot.skipped += 1;
+                    task.add_skipped(1, 0);
+                    task.set_media(snapshot.clone());
+                    continue;
+                }
+            }
+            let size = Some(file_meta.len());
+            let hash = opensubtitles_hash(path).await.ok();
+            let mut candidates = Vec::new();
+            let mut search_err: Option<String> = None;
+            if let (Some(hash), Some(size)) = (&hash, size) {
+                match client.search(Some(hash), Some(size), &missing, None).await {
+                    Ok(found) => candidates = found,
+                    Err(err) => search_err = Some(err.to_string()),
+                }
+            }
+            if search_err.is_none() && candidates.is_empty() {
+                let query = stem.replace(['.', '_'], " ");
+                let query = query.trim().to_string();
+                if !query.is_empty() {
+                    match client.search(None, None, &missing, Some(&query)).await {
+                        Ok(found) => candidates = found,
+                        Err(err) => search_err = Some(err.to_string()),
+                    }
+                }
+            }
+            for lang in &missing {
+                if let Some(err) = &search_err {
+                    snapshot.subtitle_results.push(SubtitleFetchResult {
+                        path: rel_path.clone(),
+                        language: lang.clone(),
+                        status: "failed".into(),
+                        sidecar: None,
+                        message: Some(err.clone()),
+                    });
+                    continue;
+                }
+                let Some(candidate) = pick_best_candidate(&candidates, lang) else {
+                    snapshot.subtitle_results.push(SubtitleFetchResult {
+                        path: rel_path.clone(),
+                        language: lang.clone(),
+                        status: "not_found".into(),
+                        sidecar: None,
+                        message: None,
+                    });
+                    continue;
+                };
+                match client.download(candidate.id).await {
+                    Ok(bytes) => {
+                        let final_path = dir.join(format!("{stem}.{lang}.srt"));
+                        let temp = convert::partial_sidecar_path(&final_path);
+                        let write_result: Result<()> = async {
+                            tokio::fs::write(&temp, &bytes)
+                                .await
+                                .context("failed to write subtitle file")?;
+                            tokio::fs::rename(&temp, &final_path)
+                                .await
+                                .context("failed to move subtitle into place")?;
+                            Ok(())
+                        }
+                        .await;
+                        match write_result {
+                            Ok(()) => {
+                                let sidecar_rel =
+                                    format!("/{}", relative_slash(&task.serve_root, &final_path));
+                                snapshot.sidecars.push(sidecar_rel.clone());
+                                snapshot.subtitle_results.push(SubtitleFetchResult {
+                                    path: rel_path.clone(),
+                                    language: lang.clone(),
+                                    status: "downloaded".into(),
+                                    sidecar: Some(sidecar_rel),
+                                    message: None,
+                                });
+                            }
+                            Err(err) => {
+                                let _ = tokio::fs::remove_file(&temp).await;
+                                snapshot.subtitle_results.push(SubtitleFetchResult {
+                                    path: rel_path.clone(),
+                                    language: lang.clone(),
+                                    status: "failed".into(),
+                                    sidecar: None,
+                                    message: Some(err.to_string()),
+                                });
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        snapshot.subtitle_results.push(SubtitleFetchResult {
+                            path: rel_path.clone(),
+                            language: lang.clone(),
+                            status: "failed".into(),
+                            sidecar: None,
+                            message: Some(err.to_string()),
+                        });
+                    }
+                }
+            }
+            snapshot.scanned += 1;
+            task.set_media(snapshot.clone());
+            task.add_files(1);
+        }
+        Ok(())
     }
 }
 
