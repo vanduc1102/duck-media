@@ -195,6 +195,10 @@ pub struct TaskSpec {
     pub subtitle_language: Option<String>,
     /// Replace the source file after a successful normalize/convert.
     pub replace_source: bool,
+    /// Preferred default audio language (normalize/convert).
+    pub audio_language: Option<String>,
+    /// Preferred subtitle language to extract (normalize/convert).
+    pub preferred_subtitle_language: Option<String>,
 }
 
 #[derive(Default)]
@@ -231,6 +235,8 @@ pub struct Task {
     subtitle_file_id: Option<u64>,
     subtitle_language: Option<String>,
     replace_source: bool,
+    audio_language: Option<String>,
+    preferred_subtitle_language: Option<String>,
     created_at: u64,
     state: Mutex<TaskState>,
     canceled: AtomicBool,
@@ -255,6 +261,8 @@ impl Task {
             subtitle_file_id: spec.subtitle_file_id,
             subtitle_language: spec.subtitle_language,
             replace_source: spec.replace_source,
+            audio_language: spec.audio_language,
+            preferred_subtitle_language: spec.preferred_subtitle_language,
             created_at: now_ms(),
             state: Mutex::new(TaskState::default()),
             canceled: AtomicBool::new(false),

@@ -11,7 +11,8 @@ use super::probe::MediaInfo;
 use super::profiles::Profile;
 use crate::tasks::Task;
 
-const TEXT_SUBTITLE_CODECS: &[&str] = &["srt", "ass", "ssa", "mov_text", "text"];
+const TEXT_SUBTITLE_CODECS: &[&str] =
+    &["srt", "subrip", "ass", "ssa", "mov_text", "text", "webvtt"];
 
 /// Whether a subtitle codec is text-based (can be extracted as SRT/WebVTT).
 pub fn is_text_subtitle_codec(codec: &str) -> bool {
@@ -32,6 +33,73 @@ pub struct ConvertPlan {
     pub warnings: Vec<String>,
 }
 
+/// Options controlling one conversion run.
+#[derive(Debug, Clone, Copy)]
+pub struct ConvertOptions<'a> {
+    pub profile: &'a Profile,
+    pub crf: u32,
+    /// Preferred audio language: matching tracks are mapped first and marked
+    /// default (all tracks are kept).
+    pub audio_language: Option<&'a str>,
+    /// Preferred subtitle language: only matching text subtitles are extracted.
+    pub subtitle_language: Option<&'a str>,
+}
+
+/// Case-insensitive language match accepting 2- or 3-letter ISO codes.
+pub fn language_matches(actual: Option<&str>, wanted: &str) -> bool {
+    let Some(actual) = actual.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let wanted = wanted.trim();
+    if wanted.is_empty() {
+        return false;
+    }
+    let actual = actual.to_lowercase();
+    let wanted = wanted.to_lowercase();
+    if actual == wanted {
+        return true;
+    }
+    canonical_language(&actual) == canonical_language(&wanted)
+}
+
+fn canonical_language(code: &str) -> String {
+    let canonical = match code {
+        "en" | "eng" => "en",
+        "vi" | "vie" => "vi",
+        "fr" | "fra" | "fre" => "fr",
+        "de" | "deu" | "ger" => "de",
+        "es" | "spa" => "es",
+        "it" | "ita" => "it",
+        "pt" | "por" => "pt",
+        "ja" | "jpn" => "ja",
+        "ko" | "kor" => "ko",
+        "zh" | "zho" | "chi" => "zh",
+        "ru" | "rus" => "ru",
+        "th" | "tha" => "th",
+        "id" | "ind" => "id",
+        "ms" | "msa" | "may" => "ms",
+        "ar" | "ara" => "ar",
+        "hi" | "hin" => "hi",
+        "nl" | "nld" | "dut" => "nl",
+        "pl" | "pol" => "pl",
+        "sv" | "swe" => "sv",
+        "no" | "nor" => "no",
+        "da" | "dan" => "da",
+        "fi" | "fin" => "fi",
+        "tr" | "tur" => "tr",
+        "uk" | "ukr" => "uk",
+        "cs" | "ces" | "cze" => "cs",
+        "el" | "ell" | "gre" => "el",
+        "he" | "heb" => "he",
+        "ro" | "ron" | "rum" => "ro",
+        "hu" | "hun" => "hu",
+        "bg" | "bul" => "bg",
+        "fil" | "tgl" => "fil",
+        _ => return code.to_string(),
+    };
+    canonical.to_string()
+}
+
 /// Build the ffmpeg argv for converting `src` to the MP4 temp output
 /// `dst_temp`, extracting text subtitles to sidecar temp files.
 /// Stream-copy is used when streams already satisfy the profile.
@@ -39,11 +107,20 @@ pub fn build_plan(
     src: &Path,
     dst_temp: &Path,
     info: &MediaInfo,
-    profile: &Profile,
-    crf: u32,
+    options: ConvertOptions<'_>,
     sidecar_temp: &dyn Fn(&str) -> PathBuf,
     sidecar_final: &dyn Fn(&str) -> PathBuf,
 ) -> ConvertPlan {
+    let profile = options.profile;
+    let crf = options.crf;
+    let audio_language = options
+        .audio_language
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let subtitle_language = options
+        .subtitle_language
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     let mut warnings = Vec::new();
     let mut args: Vec<String> = vec![
         "-hide_banner".into(),
@@ -63,10 +140,28 @@ pub fn build_plan(
         .is_some_and(|v| !profile.video_codecs.contains(&v.codec));
     args.push("-map".into());
     args.push("0:v:0".into());
-    if !info.audio.is_empty() {
-        args.push("-map".into());
-        args.push("0:a".into());
+
+    // Preferred audio language first (all tracks are kept).
+    let mut audio_order: Vec<&super::probe::AudioStream> = info.audio.iter().collect();
+    if let Some(lang) = audio_language {
+        let (mut preferred, rest): (Vec<_>, Vec<_>) = info
+            .audio
+            .iter()
+            .partition(|audio| language_matches(audio.language.as_deref(), lang));
+        if preferred.is_empty() {
+            warnings.push(format!(
+                "no audio track matches language '{lang}'; kept original audio order"
+            ));
+        } else {
+            preferred.extend(rest);
+            audio_order = preferred;
+        }
     }
+    for audio in &audio_order {
+        args.push("-map".into());
+        args.push(format!("0:{}", audio.index));
+    }
+
     if video_transcode {
         args.extend([
             "-c:v".into(),
@@ -95,7 +190,7 @@ pub fn build_plan(
 
     // Per-stream audio decisions: copy streams that already satisfy the
     // profile, transcode only offending ones (and downmix over-limit channels).
-    for (index, audio) in info.audio.iter().enumerate() {
+    for (index, audio) in audio_order.iter().enumerate() {
         let codec_allowed = profile.audio_codecs.contains(&audio.codec);
         let channels_ok = audio.channels <= profile.max_audio_channels;
         if codec_allowed && channels_ok {
@@ -114,7 +209,54 @@ pub fn build_plan(
                 ]);
             }
         }
+        if let Some(lang) = audio.language.as_deref().filter(|l| !l.trim().is_empty()) {
+            args.extend([
+                format!("-metadata:s:a:{index}"),
+                format!("language={}", lang.trim()),
+            ]);
+        }
     }
+    if !audio_order.is_empty() {
+        args.extend(["-disposition:a:0".into(), "default".into()]);
+        for index in 1..audio_order.len() {
+            args.extend([format!("-disposition:a:{index}"), "0".into()]);
+        }
+    }
+
+    // Bitmap subtitles are always dropped with a warning.
+    for sub in &info.subtitles {
+        if !TEXT_SUBTITLE_CODECS.contains(&sub.codec.as_str()) {
+            warnings.push(format!(
+                "subtitle stream {} ({}) is bitmap/non-text and was dropped; OCR is not supported",
+                sub.index, sub.codec
+            ));
+        }
+    }
+    let text_subs: Vec<&super::probe::SubtitleStream> = info
+        .subtitles
+        .iter()
+        .filter(|sub| TEXT_SUBTITLE_CODECS.contains(&sub.codec.as_str()))
+        .collect();
+    let selected_subs: Vec<&super::probe::SubtitleStream> = match subtitle_language {
+        Some(lang) => {
+            let matched: Vec<_> = text_subs
+                .iter()
+                .copied()
+                .filter(|sub| language_matches(sub.language.as_deref(), lang))
+                .collect();
+            if matched.is_empty() {
+                if !text_subs.is_empty() {
+                    warnings.push(format!(
+                        "no text subtitle matches language '{lang}'; extracted all text subtitles"
+                    ));
+                }
+                text_subs
+            } else {
+                matched
+            }
+        }
+        None => text_subs,
+    };
 
     args.extend([
         "-map_metadata".into(),
@@ -128,38 +270,31 @@ pub fn build_plan(
 
     let mut sidecars = Vec::new();
     let mut used_langs: Vec<String> = Vec::new();
-    for sub in &info.subtitles {
-        if TEXT_SUBTITLE_CODECS.contains(&sub.codec.as_str()) {
-            let mut lang = sub
-                .language
-                .clone()
-                .filter(|l| !l.is_empty())
-                .unwrap_or_else(|| "und".to_string());
-            if used_langs.contains(&lang) {
-                lang = format!("{lang}-{}", sub.index);
-            }
-            used_langs.push(lang.clone());
-            let temp = sidecar_temp(&lang);
-            let fin = sidecar_final(&lang);
-            args.extend([
-                "-map".into(),
-                format!("0:{}", sub.index),
-                "-c:s".into(),
-                "srt".into(),
-                "-f".into(),
-                "srt".into(),
-                temp.display().to_string(),
-            ]);
-            sidecars.push(SidecarPlan {
-                temp_path: temp,
-                final_path: fin,
-            });
-        } else {
-            warnings.push(format!(
-                "subtitle stream {} ({}) is bitmap/non-text and was dropped; OCR is not supported",
-                sub.index, sub.codec
-            ));
+    for sub in selected_subs {
+        let mut lang = sub
+            .language
+            .clone()
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| "und".to_string());
+        if used_langs.contains(&lang) {
+            lang = format!("{lang}-{}", sub.index);
         }
+        used_langs.push(lang.clone());
+        let temp = sidecar_temp(&lang);
+        let fin = sidecar_final(&lang);
+        args.extend([
+            "-map".into(),
+            format!("0:{}", sub.index),
+            "-c:s".into(),
+            "srt".into(),
+            "-f".into(),
+            "srt".into(),
+            temp.display().to_string(),
+        ]);
+        sidecars.push(SidecarPlan {
+            temp_path: temp,
+            final_path: fin,
+        });
     }
 
     ConvertPlan {
@@ -310,8 +445,12 @@ mod tests {
             Path::new("/lib/movie.mkv"),
             &partial_mp4_path(Path::new("/lib/movie.mp4")),
             &sample(),
-            &profile,
-            18,
+            ConvertOptions {
+                profile: &profile,
+                crf: 18,
+                audio_language: None,
+                subtitle_language: None,
+            },
             &|lang| PathBuf::from(format!("/lib/movie.{lang}.srt.duck-media-partial")),
             &|lang| PathBuf::from(format!("/lib/movie.{lang}.srt")),
         );
@@ -340,8 +479,12 @@ mod tests {
             Path::new("/lib/movie.mkv"),
             Path::new("/tmp/out.mp4"),
             &info,
-            &profile,
-            20,
+            ConvertOptions {
+                profile: &profile,
+                crf: 20,
+                audio_language: None,
+                subtitle_language: None,
+            },
             &|_| PathBuf::from("/tmp/x.srt"),
             &|_| PathBuf::from("/lib/x.srt"),
         );
@@ -373,8 +516,12 @@ mod tests {
             Path::new("/lib/movie.mkv"),
             Path::new("/lib/movie.partial.mp4"),
             &info,
-            &profile,
-            18,
+            ConvertOptions {
+                profile: &profile,
+                crf: 18,
+                audio_language: None,
+                subtitle_language: None,
+            },
             &|_| PathBuf::from("/tmp/x.srt"),
             &|_| PathBuf::from("/lib/x.srt"),
         )
@@ -411,6 +558,114 @@ mod tests {
         assert!(!safe.contains("-ac:a"), "{safe}");
         let none = plan_for_audio(vec![], "lg-safe");
         assert!(!none.contains("-c:a"), "{none}");
+    }
+
+    #[test]
+    fn text_subtitle_codecs_include_subrip_and_webvtt() {
+        assert!(is_text_subtitle_codec("subrip"));
+        assert!(is_text_subtitle_codec("srt"));
+        assert!(is_text_subtitle_codec("webvtt"));
+        assert!(!is_text_subtitle_codec("pgssub"));
+    }
+
+    #[test]
+    fn language_matches_two_and_three_letter_codes() {
+        assert!(language_matches(Some("eng"), "en"));
+        assert!(language_matches(Some("en"), "eng"));
+        assert!(language_matches(Some("VIE"), "vi"));
+        assert!(language_matches(Some("fre"), "fr"));
+        assert!(language_matches(Some("deu"), "ger"));
+        assert!(!language_matches(Some("eng"), "vi"));
+        assert!(!language_matches(None, "en"));
+        assert!(!language_matches(Some("en"), ""));
+    }
+
+    fn language_stream(index: u64, lang: &str) -> AudioStream {
+        AudioStream {
+            index,
+            codec: "aac".into(),
+            channels: 2,
+            channel_layout: None,
+            language: Some(lang.into()),
+        }
+    }
+
+    fn plan_with_languages(
+        audio: Vec<AudioStream>,
+        audio_language: Option<&str>,
+        subtitle_language: Option<&str>,
+    ) -> ConvertPlan {
+        let profile = presets().into_iter().find(|p| p.id == "lg-safe").unwrap();
+        let mut info = sample();
+        info.audio = audio;
+        build_plan(
+            Path::new("/lib/movie.mkv"),
+            Path::new("/lib/movie.partial.mp4"),
+            &info,
+            ConvertOptions {
+                profile: &profile,
+                crf: 18,
+                audio_language,
+                subtitle_language,
+            },
+            &|lang| PathBuf::from(format!("/lib/movie.{lang}.srt.partial")),
+            &|lang| PathBuf::from(format!("/lib/movie.{lang}.srt")),
+        )
+    }
+
+    #[test]
+    fn audio_language_orders_default_and_preserves_metadata() {
+        let plan = plan_with_languages(
+            vec![language_stream(1, "fra"), language_stream(2, "eng")],
+            Some("en"),
+            None,
+        );
+        let joined = plan.args.join(" ");
+        let en_pos = joined.find("-map 0:2").expect("en map");
+        let fr_pos = joined.find("-map 0:1").expect("fr map");
+        assert!(en_pos < fr_pos, "{joined}");
+        assert!(joined.contains("-disposition:a:0 default"), "{joined}");
+        assert!(joined.contains("-disposition:a:1 0"), "{joined}");
+        assert!(joined.contains("-metadata:s:a:0 language=eng"), "{joined}");
+        assert!(joined.contains("-metadata:s:a:1 language=fra"), "{joined}");
+    }
+
+    #[test]
+    fn unmatched_audio_language_keeps_order_with_warning() {
+        let plan = plan_with_languages(vec![language_stream(1, "eng")], Some("ja"), None);
+        let joined = plan.args.join(" ");
+        assert!(joined.contains("-map 0:1"), "{joined}");
+        assert!(plan
+            .warnings
+            .iter()
+            .any(|w| w.contains("no audio track matches language 'ja'")));
+    }
+
+    #[test]
+    fn subtitle_language_filters_extracted_sidecars() {
+        let plan = plan_with_languages(vec![], None, Some("en"));
+        assert_eq!(plan.sidecars.len(), 1);
+        assert_eq!(
+            plan.sidecars[0].final_path,
+            PathBuf::from("/lib/movie.eng.srt")
+        );
+        let joined = plan.args.join(" ");
+        assert!(
+            !joined.contains("-map 0:3"),
+            "bitmap sub not extracted: {joined}"
+        );
+
+        // No matching text subtitle falls back to all text subtitles + warning.
+        let fallback = plan_with_languages(vec![], None, Some("vi"));
+        assert_eq!(fallback.sidecars.len(), 1);
+        assert_eq!(
+            fallback.sidecars[0].final_path,
+            PathBuf::from("/lib/movie.eng.srt")
+        );
+        assert!(fallback
+            .warnings
+            .iter()
+            .any(|w| w.contains("no text subtitle matches language 'vi'")));
     }
 
     #[test]

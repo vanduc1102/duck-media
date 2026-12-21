@@ -202,8 +202,12 @@ impl TaskManager {
             src,
             &convert::partial_mp4_path(dst),
             &info,
-            profile,
-            config.crf,
+            convert::ConvertOptions {
+                profile,
+                crf: config.crf,
+                audio_language: task.audio_language.as_deref(),
+                subtitle_language: task.preferred_subtitle_language.as_deref(),
+            },
             &|lang| convert::partial_sidecar_path(&final_sidecar(lang)),
             &final_sidecar,
         );

@@ -31,6 +31,8 @@ pub struct AudioStream {
     pub channels: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel_layout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -142,6 +144,7 @@ pub fn parse_ffprobe_json(bytes: &[u8], path: &Path) -> Result<MediaInfo> {
                 codec,
                 channels: u64_of(stream, "channels"),
                 channel_layout: opt_str(stream, "channel_layout"),
+                language: language.clone(),
             }),
             "subtitle" => {
                 let forced = stream
@@ -222,7 +225,7 @@ mod tests {
          "width":3840,"height":2160,"avg_frame_rate":"24000/1001","pix_fmt":"yuv420p10le",
          "disposition":{"attached_pic":0}},
         {"index":1,"codec_name":"dts","codec_type":"audio","channels":6,
-         "channel_layout":"5.1(side)"},
+         "channel_layout":"5.1(side)","tags":{"language":"eng"}},
         {"index":2,"codec_name":"pgssub","codec_type":"subtitle",
          "tags":{"language":"eng"}},
         {"index":3,"codec_name":"mjpeg","codec_type":"video","disposition":{"attached_pic":1}}
@@ -245,6 +248,7 @@ mod tests {
         assert!((info.video[0].fps.unwrap() - 23.976).abs() < 0.01);
         assert_eq!(info.audio.len(), 1);
         assert_eq!(info.audio[0].codec, "dts");
+        assert_eq!(info.audio[0].language.as_deref(), Some("eng"));
         assert_eq!(info.subtitles[0].language.as_deref(), Some("eng"));
     }
 }

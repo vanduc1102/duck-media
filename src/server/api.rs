@@ -451,6 +451,13 @@ impl Server {
             .language
             .clone()
             .or_else(|| languages.first().cloned());
+        let normalize_lang = |value: Option<String>| -> Option<String> {
+            value
+                .map(|v| v.trim().to_lowercase())
+                .filter(|v| !v.is_empty())
+        };
+        let audio_language = normalize_lang(input.audio_language.clone());
+        let preferred_subtitle_language = normalize_lang(input.subtitle_language.clone());
         let spec = TaskSpec {
             action: input.action,
             source: format!("/{source_rel}"),
@@ -467,6 +474,8 @@ impl Server {
             subtitle_file_id: input.file_id,
             subtitle_language,
             replace_source,
+            audio_language,
+            preferred_subtitle_language,
         };
         let Some(task) = self.tasks.create(spec) else {
             DuckMediaErrorCode::TooManyTasks.respond(res);

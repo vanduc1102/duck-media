@@ -108,6 +108,10 @@ struct TaskRequest {
     file_id: Option<u64>,
     #[serde(default)]
     language: Option<String>,
+    #[serde(default)]
+    audio_language: Option<String>,
+    #[serde(default)]
+    subtitle_language: Option<String>,
 }
 
 impl Server {
