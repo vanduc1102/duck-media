@@ -22,7 +22,10 @@ ProtectHome=true
 # Optional: grant access through a local supplementary group.
 # SupplementaryGroups=shared
 # Must include every directory duck-media needs to write to (including share mount points).
-ReadWritePaths=/srv/duck-media
+# The data dir holds the SQLite database (duck-media.db, WAL files) and downloaded
+# media tools; keep it on a persistent local path, not on a removable/network mount.
+Environment=DUCK_MEDIA_DATA_DIR=/var/lib/duck-media
+ReadWritePaths=/srv/duck-media /var/lib/duck-media
 
 [Install]
 WantedBy=multi-user.target

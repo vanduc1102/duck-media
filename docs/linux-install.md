@@ -192,14 +192,15 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/duck-media
+Environment=DUCK_MEDIA_DATA_DIR=/var/lib/duck-media
+ReadWritePaths=/srv/duck-media /var/lib/duck-media
 
 [Install]
 WantedBy=multi-user.target
 EOF
 ```
 
-A copy of this unit file is also available at [`scripts/duck-media.service`](../scripts/duck-media.service). If you serve a different directory, update both `serve-path` in the config and `ReadWritePaths` in the unit file, and set `WorkingDirectory` if needed.
+A copy of this unit file is also available at [`scripts/duck-media.service`](../scripts/duck-media.service). If you serve a different directory, update both `serve-path` in the config and `ReadWritePaths` in the unit file, and set `WorkingDirectory` if needed. The data dir (`DUCK_MEDIA_DATA_DIR`, default `/var/lib/duck-media` in the unit) holds the SQLite database and any downloaded media tools, so it must stay writable and persistent; `ProtectSystem=strict` makes the unit fail to write there unless it is listed in `ReadWritePaths`.
 
 ### 4. Start and enable the service
 
