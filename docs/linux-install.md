@@ -10,12 +10,12 @@ uname -m
 
 Prebuilt targets:
 
-| `uname -m` | Release target |
-| --- | --- |
-| `aarch64` / `arm64` | `aarch64-unknown-linux-musl` |
+| `uname -m`          | Release target                   |
+| ------------------- | -------------------------------- |
+| `aarch64` / `arm64` | `aarch64-unknown-linux-musl`     |
 | `armv7l` / `armv7*` | `armv7-unknown-linux-musleabihf` |
-| `armv6l` / `armv6*` | `arm-unknown-linux-musleabihf` |
-| `x86_64` / `amd64` | `x86_64-unknown-linux-musl` |
+| `armv6l` / `armv6*` | `arm-unknown-linux-musleabihf`   |
+| `x86_64` / `amd64`  | `x86_64-unknown-linux-musl`      |
 
 ARM64 (`aarch64`) is verified for this project.
 
@@ -128,7 +128,7 @@ cargo install --path . --locked --force
 
 ```sh
 duck-media --version
-duck-media -A -b 0.0.0.0 -p 8080 /path/to/share
+duck-media -A -b 0.0.0.0 -p 8083 /path/to/share
 ```
 
 Add `~/.cargo/bin` to your shell profile if `duck-media` is not found after a fresh login:
@@ -158,7 +158,7 @@ Place the files you want to serve in `/srv/duck-media`, or change `serve-path` a
 sudo tee /etc/duck-media/config.yaml >/dev/null <<'EOF'
 serve-path: /srv/duck-media
 bind: 0.0.0.0
-port: 8080
+port: 8083
 auth:
   - "admin:change-this-password@/:rw"
 allow-upload: true
@@ -225,16 +225,16 @@ sudo systemctl status duck-media
 Check the health endpoint and follow logs:
 
 ```sh
-curl http://127.0.0.1:8080/__duck-media__/health
+curl http://127.0.0.1:8083/__duck-media__/health
 journalctl -u duck-media -f
 ```
 
 To expose the port, allow it in your firewall, for example:
 
 ```sh
-sudo ufw allow 8080/tcp
+sudo ufw allow 8083/tcp
 # or
-sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
+sudo firewall-cmd --permanent --add-port=8083/tcp && sudo firewall-cmd --reload
 ```
 
 ### Manage the service
@@ -324,6 +324,7 @@ Upgrade from any of these paths, then restart the server:
 ```sh
 duck-media --upgrade     # downloads the latest release and replaces the binary
 ```
+
 Prints the old and new versions and exits. Requires write access to the binary's
 directory (it falls back to passwordless `sudo -n` or `pkexec`).
 
@@ -344,6 +345,7 @@ container filesystem is replaced on recreation) — pull a newer image instead.
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh | sudo bash
 ```
+
 The installer prints the version being replaced, verifies the release archive
 against the published SHA-256 checksum, and installs the new binary. Re-run it
 any time to upgrade or reinstall.
@@ -420,7 +422,7 @@ Now **About → Upgrade to vX.Y.Z** replaces `/opt/duck-media/duck-media`
 ```sh
 sudo systemctl restart duck-media
 duck-media --version                          # same as the About modal's Current version
-curl -s http://127.0.0.1:8080/__duck-media__/version   # { "current_version": "..." }
+curl -s http://127.0.0.1:8083/__duck-media__/version   # { "current_version": "..." }
 ```
 
 Behind a mirror or air-gapped? Point the version check and upgrade at your own
