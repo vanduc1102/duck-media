@@ -111,6 +111,15 @@ ones.
 Search uses the OpenSubtitles file hash first, then a filename fallback —
 always skim the release name before downloading.
 
+For whole folders use **Download missing subtitles…** in the folder
+context menu: the `subtitle-fetch` batch task walks the folder
+recursively, keeps existing sidecars, and for every media file missing a
+requested language searches OpenSubtitles, auto-picks the best candidate
+(non-hearing-impaired first, then highest downloads) and writes the
+sidecar. A results modal lists per-file/language outcomes
+(`downloaded`, `exists`, `not_found`, `failed`); the OpenSubtitles login
+token is reused across the batch.
+
 ## Tools
 
 Resolution order for `ffmpeg`/`ffprobe`/`mkvmerge`:

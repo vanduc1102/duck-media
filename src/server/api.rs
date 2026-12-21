@@ -258,6 +258,7 @@ impl Server {
                 | TaskAction::CompatScan
                 | TaskAction::SubtitleSearch
                 | TaskAction::SubtitleDownload
+                | TaskAction::SubtitleFetch
         ) {
             // Info/scan tasks have no destination; report the source as both.
             source_rel.clone()
@@ -342,7 +343,9 @@ impl Server {
             | TaskAction::Normalize
             | TaskAction::Convert
             | TaskAction::SubtitleSearch => Method::GET,
-            TaskAction::Copy | TaskAction::SubtitleDownload => Method::PUT,
+            TaskAction::Copy | TaskAction::SubtitleDownload | TaskAction::SubtitleFetch => {
+                Method::PUT
+            }
         };
         let Some(source_access) = self
             .args

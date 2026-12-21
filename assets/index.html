@@ -375,6 +375,11 @@
             <input class="form-check-input" type="checkbox" id="mediaReplaceSource" checked>
             <label class="form-check-label" for="mediaReplaceSource">Replace source file after successful conversion</label>
           </div>
+          <div id="mediaFetchRow" class="hidden">
+            <label for="mediaFetchLanguages" class="form-label">Subtitle languages (comma-separated)</label>
+            <input type="text" class="form-control mb-2" id="mediaFetchLanguages" value="vi,en">
+            <p class="form-text m-0">For every media file without a matching sidecar subtitle, the best OpenSubtitles result is downloaded automatically. Existing subtitles are kept.</p>
+          </div>
           <div id="mediaSubtitleRow" class="hidden">
             <label for="mediaLanguages" class="form-label">Subtitle languages (comma-separated)</label>
             <div class="d-flex gap-2 mb-3">
@@ -420,6 +425,24 @@
           <button type="button" class="btn btn-sm btn-outline-secondary me-auto" id="mediaReportRecheckBtn">Re-check</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
           <button type="button" class="btn btn-sm btn-primary" id="mediaReportNormalizeAllBtn">Normalize all incompatible</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="subtitleFetchModal" tabindex="-1" aria-labelledby="subtitleFetchLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="subtitleFetchLabel">Missing subtitles</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-secondary small" id="subtitleFetchSummary"></p>
+          <div id="subtitleFetchBody" class="d-flex flex-column gap-2"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
         </div>
       </div>
     </div>

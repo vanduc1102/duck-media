@@ -1659,6 +1659,15 @@ function runContextMenuAction(action, target) {
         () => {},
       );
       break;
+    case "subtitle-fetch-folder": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file)
+        openMediaDialog("subtitle-fetch", [joinRootPath(DATA.href, file.name)]);
+      break;
+    }
+    case "subtitle-fetch-current":
+      openMediaDialog("subtitle-fetch", [currentFolderPath()]);
+      break;
     case "normalize": {
       const file = DATA.paths && DATA.paths[index];
       if (file)
@@ -1857,6 +1866,11 @@ function itemContextMenuHtml(index) {
       parts.push(
         contextMenuItem("compat-check-folder", ICONS.check, "Check folder compatibility"),
         contextMenuItem("view-last-scan", ICONS.info, "View latest scan"),
+        contextMenuItem(
+          "subtitle-fetch-folder",
+          ICONS.download,
+          "Download missing subtitles\u2026",
+        ),
       );
     } else if (isMedia) {
       const canMediaWrite = canWrite && !!file.allow_upload;
@@ -2112,6 +2126,11 @@ function backgroundContextMenuHtml() {
         "view-last-scan-current",
         ICONS.info,
         "View latest scan",
+      ),
+      contextMenuItem(
+        "subtitle-fetch-current",
+        ICONS.download,
+        "Download missing subtitles\u2026",
       ),
     );
   }
@@ -4900,6 +4919,8 @@ function handleTaskFinished(task) {
   // Compat scans report in their own modal (View report in the task panel
   // reopens it); suppress the generic toast/reload for them.
   if (task.action === "compat-scan") return;
+  // Subtitle fetch reports its own results modal as well.
+  if (task.action === "subtitle-fetch") return;
   const action = capitalize(task.action);
   let message = `${action} ${task.status}: ${task.source} → ${task.destination}`;
   if (task.status === "completed") {
@@ -5404,17 +5425,81 @@ async function normalizeMediaSources(sources, profile, replaceSource) {
   );
 }
 
+async function startSubtitleFetch(source, languages) {
+  try {
+    showToast(`Fetching missing subtitles: ${source}`, "primary");
+    const task = await createMediaTask({
+      action: "subtitle-fetch",
+      source,
+      languages,
+    });
+    const finished = await waitForMediaTask(task.id);
+    if (finished.status !== "completed") {
+      showToast(
+        `Subtitle fetch ${finished.status}: ${finished.error || source}`,
+        "danger",
+      );
+      return;
+    }
+    openSubtitleFetchReport(finished);
+  } catch (err) {
+    showToast(`Subtitle fetch failed: ${err.message}`, "danger");
+  }
+}
+
+function openSubtitleFetchReport(task) {
+  const results = (task.media && task.media.subtitle_results) || [];
+  const counts = { downloaded: 0, exists: 0, not_found: 0, failed: 0 };
+  for (const r of results) {
+    if (counts[r.status] !== undefined) counts[r.status] += 1;
+  }
+  const summary = document.getElementById("subtitleFetchSummary");
+  if (summary) {
+    summary.textContent =
+      `${task.source} · downloaded ${counts.downloaded} · already present ${counts.exists} · not found ${counts.not_found} · failed ${counts.failed}`;
+  }
+  const body = document.getElementById("subtitleFetchBody");
+  if (body) {
+    const badgeClass = (status) =>
+      status === "downloaded"
+        ? "text-bg-success"
+        : status === "exists"
+          ? "text-bg-secondary"
+          : status === "not_found"
+            ? "text-bg-warning"
+            : "text-bg-danger";
+    body.innerHTML = results.length
+      ? results
+          .map(
+            (r) => `<div class="d-flex align-items-start gap-2 border rounded p-2">
+              <div class="flex-grow-1 min-w-0">
+                <div class="fw-semibold text-break">${escapeHtml(r.path || "")}</div>
+                <div class="small text-secondary">${escapeHtml(r.language || "")}${r.sidecar ? ` → ${escapeHtml(r.sidecar)}` : ""}</div>
+                ${r.message ? `<div class="small text-danger text-break">${escapeHtml(r.message)}</div>` : ""}
+              </div>
+              <span class="badge ${badgeClass(r.status)} flex-shrink-0">${escapeHtml(r.status || "")}</span>
+            </div>`,
+          )
+          .join("")
+      : `<div class="text-secondary">No subtitle results.</div>`;
+  }
+  const modalEl = document.getElementById("subtitleFetchModal");
+  bootstrap?.Modal.getOrCreateInstance(modalEl)?.show();
+}
+
 function openMediaDialog(kind, sources) {
   mediaDialogState = { kind, sources };
   const titles = {
     normalize: "Normalize",
     convert: "Convert MKV to MP4",
     subtitles: "Download subtitles",
+    "subtitle-fetch": "Download missing subtitles",
   };
   const buttons = {
     normalize: "Normalize",
     convert: "Convert",
     subtitles: "Download subtitle",
+    "subtitle-fetch": "Fetch subtitles",
   };
   const title = document.getElementById("mediaModalLabel");
   if (title) title.textContent = titles[kind] || "Media";
@@ -5427,7 +5512,10 @@ function openMediaDialog(kind, sources) {
   if (sourcesEl) sourcesEl.textContent = sources.join(", ");
   document
     .getElementById("mediaProfileRow")
-    ?.classList.toggle("hidden", kind === "subtitles");
+    ?.classList.toggle("hidden", kind === "subtitles" || kind === "subtitle-fetch");
+  document
+    .getElementById("mediaFetchRow")
+    ?.classList.toggle("hidden", kind !== "subtitle-fetch");
   document
     .getElementById("mediaReplaceRow")
     ?.classList.toggle("hidden", kind !== "normalize");
@@ -5600,6 +5688,10 @@ async function mediaDialogPrimary() {
         });
       }
       showToast(`Convert started for ${sources.length} file(s).`, "success");
+    } else if (kind === "subtitle-fetch") {
+      const languages =
+        document.getElementById("mediaFetchLanguages")?.value || "vi,en";
+      await startSubtitleFetch(sources[0], languages);
     } else if (kind === "subtitles") {
       const checked = document.querySelector(
         "input[name=mediaSubtitleCandidate]:checked",

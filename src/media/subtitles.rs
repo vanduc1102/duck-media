@@ -5,6 +5,7 @@ use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::sync::Mutex;
 
 use super::SubtitleCandidate;
 
@@ -16,6 +17,7 @@ pub struct OpenSubtitlesClient {
     username: Option<String>,
     password: Option<String>,
     http: reqwest::Client,
+    token: Mutex<Option<String>>,
 }
 
 impl OpenSubtitlesClient {
@@ -35,6 +37,7 @@ impl OpenSubtitlesClient {
             username,
             password,
             http,
+            token: Mutex::new(None),
         })
     }
 
@@ -56,6 +59,9 @@ impl OpenSubtitlesClient {
     }
 
     async fn login(&self) -> Result<Option<String>> {
+        if let Some(token) = self.token.lock().await.clone() {
+            return Ok(Some(token));
+        }
         let (Some(user), Some(pass)) = (&self.username, &self.password) else {
             return Ok(None);
         };
@@ -78,10 +84,14 @@ impl OpenSubtitlesClient {
                 api_message(&body)
             );
         }
-        Ok(body
+        let token = body
             .get("token")
             .and_then(|v| v.as_str())
-            .map(|s| s.to_string()))
+            .map(|s| s.to_string());
+        if let Some(token) = &token {
+            *self.token.lock().await = Some(token.clone());
+        }
+        Ok(token)
     }
 
     pub async fn search(
@@ -187,6 +197,29 @@ fn api_message(body: &serde_json::Value) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or("unknown error")
         .to_string()
+}
+
+/// Pick the best candidate for a language: prefer non-hearing-impaired
+/// results, then the highest download count (ties broken by id).
+pub fn pick_best_candidate<'a>(
+    candidates: &'a [SubtitleCandidate],
+    language: &str,
+) -> Option<&'a SubtitleCandidate> {
+    let mut matching: Vec<&SubtitleCandidate> = candidates
+        .iter()
+        .filter(|c| c.language.eq_ignore_ascii_case(language))
+        .collect();
+    if matching.is_empty() {
+        return None;
+    }
+    matching.sort_by(|a, b| {
+        (a.hearing_impaired, std::cmp::Reverse(a.downloads), a.id).cmp(&(
+            b.hearing_impaired,
+            std::cmp::Reverse(b.downloads),
+            b.id,
+        ))
+    });
+    matching.first().copied()
 }
 
 pub fn parse_candidates(body: &serde_json::Value) -> Vec<SubtitleCandidate> {
@@ -365,6 +398,57 @@ mod tests {
         assert_eq!(got[0].downloads, 42);
         assert!(got[0].hearing_impaired);
         assert_eq!(got[0].format, "srt");
+    }
+
+    #[test]
+    fn pick_best_candidate_prefers_clean_then_downloads() {
+        let cands = vec![
+            SubtitleCandidate {
+                id: 1,
+                language: "en".into(),
+                release: "a".into(),
+                downloads: 500,
+                hearing_impaired: true,
+                format: "srt".into(),
+            },
+            SubtitleCandidate {
+                id: 2,
+                language: "en".into(),
+                release: "b".into(),
+                downloads: 100,
+                hearing_impaired: false,
+                format: "srt".into(),
+            },
+            SubtitleCandidate {
+                id: 3,
+                language: "en".into(),
+                release: "c".into(),
+                downloads: 300,
+                hearing_impaired: false,
+                format: "srt".into(),
+            },
+            SubtitleCandidate {
+                id: 4,
+                language: "vi".into(),
+                release: "d".into(),
+                downloads: 999,
+                hearing_impaired: false,
+                format: "srt".into(),
+            },
+        ];
+        assert_eq!(pick_best_candidate(&cands, "en").unwrap().id, 3);
+        assert_eq!(pick_best_candidate(&cands, "vi").unwrap().id, 4);
+        assert!(pick_best_candidate(&cands, "fr").is_none());
+        // Only hearing-impaired candidates still return one.
+        let hi = vec![SubtitleCandidate {
+            id: 9,
+            language: "en".into(),
+            release: "x".into(),
+            downloads: 1,
+            hearing_impaired: true,
+            format: "srt".into(),
+        }];
+        assert_eq!(pick_best_candidate(&hi, "en").unwrap().id, 9);
     }
 
     #[test]
