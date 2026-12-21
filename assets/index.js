@@ -1,4 +1,22 @@
 /**
+ * duck-media web UI — single-file script (embedded by the server).
+ *
+ * Sections (search for the banner comments):
+ *   1. Types & constants ......... PathItem/DATA/TaskSnapshot typedefs, icons, temp-cleanup groups
+ *   2. Utilities ................. escaping, formatting, storage helpers
+ *   3. Navigation & rendering .... file list/grid, sorting, history (back/forward)
+ *   4. Selection & clipboard ..... multi-select, copy/move/paste, bulk actions
+ *   5. Context menus ............. item / multi-select / folder-background menus
+ *   6. Dialogs ................... rename, new folder/file, conflicts, cleanup, info, about
+ *   7. Background tasks .......... tasks panel polling/rendering (incl. media tasks)
+ *   8. Media actions ............. compat check / normalize / convert / subtitles (#9)
+ *   9. Upload & editor ........... drag-drop uploader, text editor/viewer
+ *  10. Init ...................... DOMContentLoaded wiring
+ *
+ * Keep new code in the matching section; see AGENTS.md recipe 5.
+ */
+
+/**
  * @typedef {object} PathItem
  * @property {"Dir"|"SymlinkDir"|"File"|"SymlinkFile"} path_type
  * @property {string} name
@@ -1272,6 +1290,10 @@ let $contextMenu = null;
 let contextMenuTarget = null;
 /** @type {Element|null} */
 let contextMenuOpener = null;
+
+// ============================================================================
+// Section 5: Context menus
+// ============================================================================
 
 function setupContextMenu() {
   $contextMenu = document.getElementById("contextMenu");
@@ -2976,6 +2998,10 @@ async function deleteSelectedPaths() {
     );
   }
 }
+
+// ============================================================================
+// Section 6 (part): Temporary-file cleanup dialog
+// ============================================================================
 
 function setupCleanup() {
   const btn = document.querySelector(".cleanup-temp");
@@ -4876,6 +4902,10 @@ function statusIconHtml(status) {
       return `<span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>`;
   }
 }
+
+// ============================================================================
+// Section 7: Background tasks panel
+// ============================================================================
 
 function renderTasksUI() {
   renderStatusBar();
