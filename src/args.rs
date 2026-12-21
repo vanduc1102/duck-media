@@ -259,6 +259,14 @@ pub fn build_cli() -> Command {
                 .help("Path to ffprobe executable"),
         )
         .arg(
+            Arg::new("no-install-tools")
+                .env("DUCK_MEDIA_NO_INSTALL_TOOLS")
+                .hide_env(true)
+                .long("no-install-tools")
+                .action(ArgAction::SetTrue)
+                .help("Never download missing media tools"),
+        )
+        .arg(
             Arg::new("mkvmerge-path")
                 .env("DUCK_MEDIA_MKVMERGE_PATH")
                 .hide_env(true)
@@ -362,6 +370,12 @@ pub struct MediaArgs {
     pub ffmpeg_path: Option<PathBuf>,
     pub ffprobe_path: Option<PathBuf>,
     pub mkvmerge_path: Option<PathBuf>,
+    #[default(default_install_tools())]
+    pub install_missing_tools: bool,
+}
+
+fn default_install_tools() -> bool {
+    true
 }
 
 impl MediaArgs {
@@ -485,6 +499,9 @@ impl Args {
         }
         if let Some(v) = matches.get_one::<PathBuf>("mkvmerge-path") {
             args.media.mkvmerge_path = Some(v.clone());
+        }
+        if matches.get_flag("no-install-tools") {
+            args.media.install_missing_tools = false;
         }
         if !args.render_index {
             args.render_index = matches.get_flag("render-index");

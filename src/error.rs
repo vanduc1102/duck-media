@@ -47,6 +47,8 @@ pub enum DuckMediaErrorCode {
     DestinationExists,
     // 429
     TooManyTasks,
+    // 503
+    ToolsMissing,
 }
 
 impl DuckMediaErrorCode {
@@ -76,6 +78,7 @@ impl DuckMediaErrorCode {
             PreconditionFailed => "precondition-failed",
             DestinationExists => "destination-exists",
             TooManyTasks => "too-many-tasks",
+            ToolsMissing => "tools-missing",
         }
     }
 
@@ -92,6 +95,7 @@ impl DuckMediaErrorCode {
             }
             PreconditionFailed | DestinationExists => StatusCode::PRECONDITION_FAILED,
             TooManyTasks => StatusCode::TOO_MANY_REQUESTS,
+            ToolsMissing => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -119,6 +123,7 @@ impl DuckMediaErrorCode {
             AlreadyExists => "Already exists",
             MethodNotAllowed | PreconditionFailed | DestinationExists => "",
             TooManyTasks => "Too many background tasks are already pending",
+            ToolsMissing => "Media tools (ffmpeg/ffprobe) are not available",
         }
     }
 
@@ -146,7 +151,7 @@ mod tests {
     #[test]
     fn codes_are_unique() {
         use DuckMediaErrorCode::*;
-        const ALL: [DuckMediaErrorCode; 22] = [
+        const ALL: [DuckMediaErrorCode; 23] = [
             InvalidPath,
             InvalidUploadOffset,
             InvalidDepth,
@@ -169,6 +174,7 @@ mod tests {
             PreconditionFailed,
             DestinationExists,
             TooManyTasks,
+            ToolsMissing,
         ];
         let mut codes = std::collections::HashSet::new();
         for code in ALL {

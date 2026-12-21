@@ -377,7 +377,7 @@ impl Server {
                 return Ok(());
             }
         };
-        let _ = user;
+
         if !self.args.media.allow_media {
             DuckMediaErrorCode::MediaDisabled.respond(res);
             return Ok(());
@@ -392,11 +392,38 @@ impl Server {
             ["tools"] => match method.as_str() {
                 "GET" | "HEAD" => {
                     let toolchain = media.detect();
-                    let status = toolchain.status_json(&media.tools_dir);
+                    let status =
+                        toolchain.status_json(&media.tools_dir, media.install_missing_tools);
                     respond_json(res, StatusCode::OK, &status, head_only)?;
                 }
                 _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
             },
+            ["tools", "install"] => {
+                if method != Method::POST {
+                    DuckMediaErrorCode::MethodNotAllowed.respond(res);
+                    return Ok(());
+                }
+                let can_install = self
+                    .args
+                    .auth
+                    .user_guard(user.as_deref(), "", &Method::POST, &self.args.serve_path)
+                    .await
+                    .is_some_and(|access| access.perm().readwrite());
+                if !can_install {
+                    DuckMediaErrorCode::Forbidden.respond(res);
+                    return Ok(());
+                }
+                match media.ensure_tools().await {
+                    Ok(toolchain) => {
+                        let status =
+                            toolchain.status_json(&media.tools_dir, media.install_missing_tools);
+                        respond_json(res, StatusCode::OK, &status, false)?;
+                    }
+                    Err(err) => {
+                        DuckMediaErrorCode::ToolsMissing.respond_with(res, &err.to_string());
+                    }
+                }
+            }
             _ => DuckMediaErrorCode::InvalidPath.respond(res),
         }
         Ok(())
