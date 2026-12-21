@@ -1,9 +1,9 @@
 :root {
-  --duck-fs-icon: var(--bs-secondary-color);
-  --duck-fs-panel-bg: var(--bs-body-bg);
+  --duck-media-icon: var(--bs-secondary-color);
+  --duck-media-panel-bg: var(--bs-body-bg);
   /* Height of the sticky `.head`, mirrored from JS so bars below it can
      stick to its bottom edge instead of sliding underneath it. */
-  --duck-fs-head-height: 0px;
+  --duck-media-head-height: 0px;
 }
 
 html {
@@ -270,7 +270,7 @@ svg {
   /* Stay visible while scrolling a long list: stick just below the sticky
      header (z-index 1020) instead of sliding underneath it. */
   position: sticky;
-  top: var(--duck-fs-head-height, 0px);
+  top: var(--duck-media-head-height, 0px);
   z-index: 1010;
   display: flex;
   flex-wrap: wrap;
@@ -575,7 +575,7 @@ body.has-status-bar .main {
 
 /* Paths table (list view) */
 .paths-table-wrapper {
-  background-color: var(--duck-fs-panel-bg);
+  background-color: var(--duck-media-panel-bg);
 }
 
 .paths-table {
@@ -634,7 +634,7 @@ body.has-status-bar .main {
   width: 18px;
   height: 18px;
   vertical-align: middle;
-  color: var(--duck-fs-icon);
+  color: var(--duck-media-icon);
 }
 
 .paths-table .path.cell-name a {
@@ -691,7 +691,7 @@ body.has-status-bar .main {
   gap: 0.45rem;
   min-width: 0;
   padding: 0.75rem;
-  background-color: var(--duck-fs-panel-bg);
+  background-color: var(--duck-media-panel-bg);
   border: 1px solid var(--bs-border-color);
   border-radius: 0.75rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -729,7 +729,7 @@ body.has-status-bar .main {
   height: 48px;
   border-radius: 0.75rem;
   background-color: var(--bs-tertiary-bg);
-  color: var(--duck-fs-icon);
+  color: var(--duck-media-icon);
 }
 
 .path-card .path-icon svg {

@@ -1,11 +1,11 @@
 [package]
-name = "duck-fs"
-version = "1.0.14"
+name = "duck-media"
+version = "1.0.0"
 edition = "2021"
 authors = ["sigoden <sigoden@gmail.com>"]
-description = "duck-fs is a distinctive utility file server"
+description = "duck-media is a distinctive utility file server"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/vanduc1102/duck-fs"
+repository = "https://github.com/vanduc1102/duck-media"
 categories = ["command-line-utilities", "web-programming::http-server"]
 keywords = ["static", "file", "server", "webdav", "cli"]
 

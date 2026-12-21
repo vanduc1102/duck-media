@@ -14,11 +14,11 @@ use uuid::Uuid;
 use walkdir::WalkDir;
 
 pub const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/vanduc1102/duck-fs/releases/latest";
-pub const VERSION_PATH: &str = "__duck-fs__/version";
-pub const UPGRADE_PATH: &str = "__duck-fs__/upgrade";
+    "https://api.github.com/repos/vanduc1102/duck-media/releases/latest";
+pub const VERSION_PATH: &str = "__duck-media__/version";
+pub const UPGRADE_PATH: &str = "__duck-media__/upgrade";
 
-const RELEASES_PAGE_URL: &str = "https://github.com/vanduc1102/duck-fs/releases";
+const RELEASES_PAGE_URL: &str = "https://github.com/vanduc1102/duck-media/releases";
 const MAX_ARCHIVE_SIZE: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
@@ -144,14 +144,14 @@ fn update_client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(120))
-        .user_agent(format!("duck-fs/{}", current_version()))
+        .user_agent(format!("duck-media/{}", current_version()))
         .build()
         .context("Failed to create HTTP client")
 }
 
 async fn fetch_latest_release(client: &reqwest::Client) -> Result<GithubRelease> {
-    let url =
-        std::env::var("DUCK_FS_RELEASE_API_URL").unwrap_or_else(|_| RELEASES_API_URL.to_string());
+    let url = std::env::var("DUCK_MEDIA_RELEASE_API_URL")
+        .unwrap_or_else(|_| RELEASES_API_URL.to_string());
     let response = client
         .get(&url)
         .timeout(Duration::from_secs(15))
@@ -202,7 +202,7 @@ async fn download_asset(client: &reqwest::Client, asset: &GithubAsset) -> Result
 }
 
 async fn extract_binary(archive: &[u8], asset: &GithubAsset) -> Result<(PathBuf, PathBuf)> {
-    let temp_dir = std::env::temp_dir().join(format!("duck-fs-upgrade-{}", Uuid::new_v4()));
+    let temp_dir = std::env::temp_dir().join(format!("duck-media-upgrade-{}", Uuid::new_v4()));
     fs::create_dir_all(&temp_dir).await?;
     #[cfg(unix)]
     {
@@ -230,9 +230,9 @@ async fn extract_binary(archive: &[u8], asset: &GithubAsset) -> Result<(PathBuf,
     }
 
     let bin_name = if cfg!(windows) {
-        "duck-fs.exe"
+        "duck-media.exe"
     } else {
-        "duck-fs"
+        "duck-media"
     };
     let bin_path = WalkDir::new(&temp_dir)
         .follow_links(false)
@@ -264,7 +264,7 @@ async fn replace_current_binary_inner(binary: &Path) -> Result<()> {
     let file_name = current_exe
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("duck-fs");
+        .unwrap_or("duck-media");
     let staged = parent.join(format!(".{file_name}.upgrade-{}", Uuid::new_v4()));
 
     if let Err(err) = stage_binary(binary, &staged).await {
@@ -335,7 +335,7 @@ fn is_permission_denied(err: &std::io::Error) -> bool {
 
 fn permission_error_message(path: &Path) -> String {
     format!(
-        "Permission denied updating {}. Make the install directory writable or run duck-fs with permission to replace its binary, then try again.",
+        "Permission denied updating {}. Make the install directory writable or run duck-media with permission to replace its binary, then try again.",
         path.display()
     )
 }
@@ -488,7 +488,7 @@ fn find_asset<'a>(release: &'a GithubRelease, target: &str) -> Option<&'a Github
     release
         .assets
         .iter()
-        .find(|asset| asset.name.ends_with(&suffix) && asset.name.starts_with("duck-fs-"))
+        .find(|asset| asset.name.ends_with(&suffix) && asset.name.starts_with("duck-media-"))
 }
 
 #[cfg(test)]
@@ -512,11 +512,11 @@ mod tests {
             html_url: None,
             assets: vec![
                 GithubAsset {
-                    name: "duck-fs-v1.0.10-aarch64-unknown-linux-musl.tar.gz".to_string(),
+                    name: "duck-media-v1.0.10-aarch64-unknown-linux-musl.tar.gz".to_string(),
                     browser_download_url: "https://example.com/aarch64.tar.gz".to_string(),
                 },
                 GithubAsset {
-                    name: "duck-fs-v1.0.10-x86_64-unknown-linux-musl.tar.gz".to_string(),
+                    name: "duck-media-v1.0.10-x86_64-unknown-linux-musl.tar.gz".to_string(),
                     browser_download_url: "https://example.com/x86_64.tar.gz".to_string(),
                 },
             ],
@@ -524,7 +524,7 @@ mod tests {
         let asset = find_asset(&release, "x86_64-unknown-linux-musl").unwrap();
         assert_eq!(
             asset.name,
-            "duck-fs-v1.0.10-x86_64-unknown-linux-musl.tar.gz"
+            "duck-media-v1.0.10-x86_64-unknown-linux-musl.tar.gz"
         );
         assert!(find_asset(&release, "aarch64-apple-darwin").is_none());
     }

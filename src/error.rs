@@ -5,7 +5,7 @@ use hyper::header::HeaderValue;
 use hyper::StatusCode;
 
 /// Response header carrying the machine-readable error reason.
-pub const ERROR_CODE_HEADER: &str = "x-duck-fs-error-code";
+pub const ERROR_CODE_HEADER: &str = "x-duck-media-error-code";
 
 /// Machine-readable reason for an error response.
 ///
@@ -14,11 +14,11 @@ pub const ERROR_CODE_HEADER: &str = "x-duck-fs-error-code";
 /// server both return 403). Clients can tell them apart through
 /// [`ERROR_CODE_HEADER`].
 ///
-/// Error codes are intended for the duck-fs web UI and HTTP API clients. They are
+/// Error codes are intended for the duck-media web UI and HTTP API clients. They are
 /// **not applicable to WebDAV responses**, which report errors through DAV XML
 /// error bodies as defined by RFC 4918.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DuckFsErrorCode {
+pub enum DuckMediaErrorCode {
     // 400
     InvalidPath,
     InvalidUploadOffset,
@@ -48,10 +48,10 @@ pub enum DuckFsErrorCode {
     TooManyTasks,
 }
 
-impl DuckFsErrorCode {
+impl DuckMediaErrorCode {
     /// Value of the [`ERROR_CODE_HEADER`] response header.
     pub const fn as_str(self) -> &'static str {
-        use DuckFsErrorCode::*;
+        use DuckMediaErrorCode::*;
         match self {
             InvalidPath => "invalid-path",
             InvalidUploadOffset => "invalid-upload-offset",
@@ -78,7 +78,7 @@ impl DuckFsErrorCode {
     }
 
     pub const fn status(self) -> StatusCode {
-        use DuckFsErrorCode::*;
+        use DuckMediaErrorCode::*;
         match self {
             InvalidPath | InvalidUploadOffset | InvalidDepth | InvalidDestination | InvalidTask
             | InvalidCleanup => StatusCode::BAD_REQUEST,
@@ -95,7 +95,7 @@ impl DuckFsErrorCode {
 
     /// Default human-readable body. An empty string means no body.
     pub const fn message(self) -> &'static str {
-        use DuckFsErrorCode::*;
+        use DuckMediaErrorCode::*;
         match self {
             InvalidPath => "Invalid Path",
             InvalidUploadOffset => "Invalid X-Update-Range Header",
@@ -142,8 +142,8 @@ mod tests {
 
     #[test]
     fn codes_are_unique() {
-        use DuckFsErrorCode::*;
-        const ALL: [DuckFsErrorCode; 21] = [
+        use DuckMediaErrorCode::*;
+        const ALL: [DuckMediaErrorCode; 21] = [
             InvalidPath,
             InvalidUploadOffset,
             InvalidDepth,

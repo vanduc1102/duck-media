@@ -22,22 +22,22 @@ fn use_config_file(tmpdir: TempDir, port: Port) -> Result<(), Error> {
 
     wait_for_port(&port);
 
-    let url = format!("http://localhost:{port}/duck-fs/index.html");
+    let url = format!("http://localhost:{port}/duck-media/index.html");
     let resp = fetch!(b"GET", &url).send()?;
     assert_eq!(resp.status(), 401);
 
-    let url = format!("http://localhost:{port}/duck-fs/index.html");
+    let url = format!("http://localhost:{port}/duck-media/index.html");
     let resp = send_with_digest_auth(fetch!(b"GET", &url), "user", "pass")?;
     assert_eq!(resp.text()?, "This is index.html");
 
-    let url = format!("http://localhost:{port}/duck-fs?simple");
+    let url = format!("http://localhost:{port}/duck-media?simple");
     let resp = send_with_digest_auth(fetch!(b"GET", &url), "user", "pass")?;
     let text: String = resp.text().unwrap();
     assert!(text.split('\n').any(|c| c == "dir1/"));
     assert!(!text.split('\n').any(|c| c == "dir3/"));
     assert!(!text.split('\n').any(|c| c == "test.txt"));
 
-    let url = format!("http://localhost:{port}/duck-fs/dir1/upload.txt");
+    let url = format!("http://localhost:{port}/duck-media/dir1/upload.txt");
     let resp = send_with_digest_auth(fetch!(b"PUT", &url).body("Hello"), "user", "pass")?;
     assert_eq!(resp.status(), 201);
 

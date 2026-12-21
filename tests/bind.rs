@@ -129,7 +129,7 @@ fn bind_unix_socket(tmpdir: TempDir, port: Port) -> Result<(), Error> {
     use std::os::unix::net::UnixStream;
     use std::time::{Duration, Instant};
 
-    let sock_path = tmpdir.path().join("duck-fs.sock");
+    let sock_path = tmpdir.path().join("duck-media.sock");
     let mut child = Command::new(assert_cmd::cargo::cargo_bin!())
         .arg(tmpdir.path())
         .arg("-p")
@@ -168,7 +168,7 @@ fn bind_abstract_unix_socket(tmpdir: TempDir, port: Port) -> Result<(), Error> {
     use std::os::unix::net::{SocketAddr, UnixStream};
     use std::time::{Duration, Instant};
 
-    let name = format!("duck-fs-test-{}-{port}", std::process::id());
+    let name = format!("duck-media-test-{}-{port}", std::process::id());
     let addr = SocketAddr::from_abstract_name(name.as_bytes())?;
 
     let mut child = Command::new(assert_cmd::cargo::cargo_bin!())

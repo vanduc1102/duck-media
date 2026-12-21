@@ -34,7 +34,7 @@ fn tls_works(#[case] server: TestServer) -> Result<(), Error> {
 /// Wrong path for cert throws error.
 #[rstest]
 fn wrong_path_cert() -> Result<(), Error> {
-    // Hold the port reservation until the child process has run: duck-fs binds
+    // Hold the port reservation until the child process has run: duck-media binds
     // before it loads the cert, so the port must not be handed to another test.
     let port = port();
     assert_cmd::cargo::cargo_bin_cmd!()

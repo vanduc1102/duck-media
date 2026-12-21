@@ -92,7 +92,7 @@ OLD_VERSION="$(awk '
 [[ -n "$OLD_VERSION" ]] || die "could not read current version from Cargo.toml"
 [[ "$OLD_VERSION" != "$VERSION" ]] || die "Cargo.toml is already at version $VERSION"
 
-TMP_FILE="$(mktemp "${TMPDIR:-/tmp}/duck-fs-bump.XXXXXX")"
+TMP_FILE="$(mktemp "${TMPDIR:-/tmp}/duck-media-bump.XXXXXX")"
 cleanup() {
   rm -f "$TMP_FILE"
 }
@@ -112,17 +112,17 @@ grep -q "^version = \"${VERSION}\"$" "$TMP_FILE" || die "failed to update Cargo.
 cat "$TMP_FILE" > Cargo.toml
 echo "Updated Cargo.toml (${OLD_VERSION} -> ${VERSION})"
 
-# Cargo.lock (the local duck-fs package entry)
+# Cargo.lock (the local duck-media package entry)
 awk -v new="$VERSION" '
   /^\[\[package\]\]$/ { in_pkg=0; saw_self=0; done=0 }
-  /^name = "duck-fs"$/ { saw_self=1 }
+  /^name = "duck-media"$/ { saw_self=1 }
   saw_self && !done && /^version = "/ {
     sub(/"[^"]*"/, "\"" new "\"")
     done=1
   }
   { print }
 ' Cargo.lock > "$TMP_FILE"
-grep -A3 '^name = "duck-fs"$' "$TMP_FILE" | grep -q "^version = \"${VERSION}\"$" || die "failed to update Cargo.lock"
+grep -A3 '^name = "duck-media"$' "$TMP_FILE" | grep -q "^version = \"${VERSION}\"$" || die "failed to update Cargo.lock"
 cat "$TMP_FILE" > Cargo.lock
 echo "Updated Cargo.lock"
 

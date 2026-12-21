@@ -2,7 +2,7 @@
 //!
 //! The web UI can hand a copy or move over to the server instead of keeping an
 //! HTTP request open. Tasks run on the server, are reported through
-//! `__duck-fs__/tasks` and can be canceled.
+//! `__duck-media__/tasks` and can be canceled.
 //!
 //! A task prefers `rsync` when the installed rsync understands
 //! `--info=progress2` (rsync 3+). Otherwise it falls back to an internal copy
@@ -29,7 +29,7 @@ use tokio::sync::Semaphore;
 use walkdir::WalkDir;
 
 /// Path of the task API relative to the served root.
-pub const TASKS_PATH: &str = "__duck-fs__/tasks";
+pub const TASKS_PATH: &str = "__duck-media__/tasks";
 
 /// Finished tasks kept around so the UI can report their outcome.
 const MAX_TASKS: usize = 200;

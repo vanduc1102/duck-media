@@ -46,7 +46,7 @@
  * @property {number} [finished_at]
  */
 
-var DUCK_FS_MAX_UPLOADINGS = 1;
+var DUCK_MEDIA_MAX_UPLOADINGS = 1;
 
 /**
  * @type {DATA} DATA
@@ -90,10 +90,10 @@ const IFRAME_FORMATS = [
 ];
 
 const MAX_SUBPATHS_COUNT = 1000;
-const VIEW_STORAGE_KEY = "duck-fs-view-mode";
-const SESSION_FINISHED_KEY = "duck-fs-session-finished";
-const CLIPBOARD_STORAGE_KEY = "duck-fs-clipboard";
-const NAV_HISTORY_STORAGE_KEY = "duck-fs-nav-history";
+const VIEW_STORAGE_KEY = "duck-media-view-mode";
+const SESSION_FINISHED_KEY = "duck-media-session-finished";
+const CLIPBOARD_STORAGE_KEY = "duck-media-clipboard";
+const NAV_HISTORY_STORAGE_KEY = "duck-media-nav-history";
 const TASKS_POLL_INTERVAL = 1000;
 
 const TEMP_CLEANUP_GROUPS = [
@@ -466,17 +466,17 @@ async function ready() {
   setupAbout();
 
   if (DATA.kind === "Index") {
-    document.title = `Index of ${DATA.href} - duck-fs`;
+    document.title = `Index of ${DATA.href} - duck-media`;
     document.querySelector(".index-page").classList.remove("hidden");
 
     await setupIndexPage();
   } else if (DATA.kind === "Edit") {
-    document.title = `Edit ${DATA.href} - duck-fs`;
+    document.title = `Edit ${DATA.href} - duck-media`;
     document.querySelector(".editor-page").classList.remove("hidden");
 
     await setupEditorPage();
   } else if (DATA.kind === "View") {
-    document.title = `View ${DATA.href} - duck-fs`;
+    document.title = `View ${DATA.href} - duck-media`;
     document.querySelector(".editor-page").classList.remove("hidden");
 
     await setupEditorPage();
@@ -497,7 +497,7 @@ function setupAbout() {
   const upgradeBtn = document.getElementById("aboutUpgradeBtn");
   if (!modalEl || !upgradeBtn) {
     aboutBtn?.addEventListener("click", () => {
-      alert(`duck-fs v${DATA.version || ""}`);
+      alert(`duck-media v${DATA.version || ""}`);
     });
     return;
   }
@@ -509,13 +509,13 @@ function setupAbout() {
 }
 
 function aboutUrl(path) {
-  return `${DATA.uri_prefix}__duck-fs__/${path}`;
+  return `${DATA.uri_prefix}__duck-media__/${path}`;
 }
 
 function openAboutModal() {
   const modalEl = document.getElementById("aboutModal");
   if (!modalEl || !window.bootstrap?.Modal) {
-    alert(`duck-fs v${DATA.version || ""}`);
+    alert(`duck-media v${DATA.version || ""}`);
     return;
   }
   const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -573,7 +573,7 @@ async function readJsonResponse(res) {
       text ||
       `Request failed with status ${res.status}`;
     const err = new Error(message);
-    err.code = res.headers.get("x-duck-fs-error-code");
+    err.code = res.headers.get("x-duck-media-error-code");
     throw err;
   }
   return data || {};
@@ -691,7 +691,7 @@ async function upgradeAboutApplication() {
         currentEl.textContent = `v${currentVersion}`;
       }
       setAboutStatus(
-        `Upgraded to v${nextVersion}. Restart duck-fs to use the new version.`,
+        `Upgraded to v${nextVersion}. Restart duck-media to use the new version.`,
         "success",
       );
       if (upgradeBtn) {
@@ -1010,7 +1010,7 @@ function setupPaste() {
 /* Multiple selection mode */
 
 /**
- * Mirror the sticky header's height into `--duck-fs-head-height` so the
+ * Mirror the sticky header's height into `--duck-media-head-height` so the
  * selection bar can stick to its bottom edge while scrolling a long list.
  * The header height varies (it wraps on narrow screens and grows as
  * controls appear), so track it with a ResizeObserver.
@@ -1020,7 +1020,7 @@ function setupStickySelectionBar() {
   if (!head) return;
   const syncHeadHeight = () => {
     document.documentElement.style.setProperty(
-      "--duck-fs-head-height",
+      "--duck-media-head-height",
       `${head.offsetHeight}px`,
     );
   };
@@ -2068,7 +2068,7 @@ class Uploader {
           this.complete();
         } else {
           if (ajax.status != 0) {
-            const code = ajax.getResponseHeader("x-duck-fs-error-code");
+            const code = ajax.getResponseHeader("x-duck-media-error-code");
             if (code === "upload-disabled") {
               this.fail("upload is disabled");
             } else if (code === "delete-disabled") {
@@ -2184,7 +2184,7 @@ Uploader.auth = false;
 Uploader.queues = [];
 
 Uploader.runQueue = async () => {
-  if (Uploader.runnings >= DUCK_FS_MAX_UPLOADINGS) return;
+  if (Uploader.runnings >= DUCK_MEDIA_MAX_UPLOADINGS) return;
   if (Uploader.queues.length == 0) return;
   Uploader.runnings++;
   let uploader = Uploader.queues.shift();
@@ -4604,7 +4604,7 @@ async function addFileEntries(entries, dirs) {
 /* Background tasks UI */
 
 function tasksUrl() {
-  return `${DATA.uri_prefix}__duck-fs__/tasks`;
+  return `${DATA.uri_prefix}__duck-media__/tasks`;
 }
 
 function setupTaskUI() {
@@ -5165,7 +5165,7 @@ function encodedStr(rawStr) {
 async function assertResOK(res) {
   if (!(res.status >= 200 && res.status < 300)) {
     const err = new Error((await res.text()) || `Invalid status ${res.status}`);
-    err.code = res.headers.get("x-duck-fs-error-code");
+    err.code = res.headers.get("x-duck-media-error-code");
     throw err;
   }
 }

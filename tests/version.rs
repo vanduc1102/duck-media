@@ -27,7 +27,7 @@ fn noscript_includes_version(server: TestServer) -> Result<(), Error> {
     let resp = reqwest::blocking::get(format!("{}?noscript", server.url()))?;
     let text = resp.text()?;
     assert!(text.contains(&format!(
-        "<footer>duck-fs v{}</footer>",
+        "<footer>duck-media v{}</footer>",
         env!("CARGO_PKG_VERSION")
     )));
     Ok(())

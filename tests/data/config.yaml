@@ -1,6 +1,6 @@
 bind:
   - 0.0.0.0
-path-prefix: duck-fs
+path-prefix: duck-media
 hidden:
   - dir3
   - test.txt

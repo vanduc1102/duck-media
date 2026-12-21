@@ -9,6 +9,6 @@ RUN cargo install --path . --root /
 FROM ${TARGETARCH} AS builder
 
 FROM scratch
-COPY --from=builder /bin/duck-fs /bin/duck-fs
+COPY --from=builder /bin/duck-media /bin/duck-media
 STOPSIGNAL SIGINT
-ENTRYPOINT ["/bin/duck-fs"]
+ENTRYPOINT ["/bin/duck-media"]

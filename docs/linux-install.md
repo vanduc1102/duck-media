@@ -28,18 +28,18 @@ Prebuilt binaries are attached to GitHub Releases by the release workflow.
 The installer detects your Linux architecture, downloads the latest release, and installs it to `/usr/local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-fs/main/scripts/install-linux.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh | sudo bash
 ```
 
 Install a specific release or directory:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-fs/main/scripts/install-linux.sh \
-  | sudo bash -s -- --version v1.0.14
+curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh \
+  | sudo bash -s -- --version v1.0.0
 ```
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-fs/main/scripts/install-linux.sh \
+curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh \
   | bash -s -- --dir "$HOME/.local/bin"
 ```
 
@@ -47,7 +47,7 @@ Or download and inspect the script first:
 
 ```sh
 curl -fsSL -o install-linux.sh \
-  https://raw.githubusercontent.com/vanduc1102/duck-fs/main/scripts/install-linux.sh
+  https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh
 chmod +x install-linux.sh
 ./install-linux.sh
 ```
@@ -57,26 +57,26 @@ chmod +x install-linux.sh
 Choose the target matching your architecture. This example is for ARM64:
 
 ```sh
-VERSION=v1.0.14
+VERSION=v1.0.0
 TARGET=aarch64-unknown-linux-musl
 
-curl -fLO "https://github.com/vanduc1102/duck-fs/releases/download/${VERSION}/duck-fs-${VERSION}-${TARGET}.tar.gz"
-tar -xzf "duck-fs-${VERSION}-${TARGET}.tar.gz"
-sudo install -m 0755 duck-fs /usr/local/bin/duck-fs
-duck-fs --version
+curl -fLO "https://github.com/vanduc1102/duck-media/releases/download/${VERSION}/duck-media-${VERSION}-${TARGET}.tar.gz"
+tar -xzf "duck-media-${VERSION}-${TARGET}.tar.gz"
+sudo install -m 0755 duck-media /usr/local/bin/duck-media
+duck-media --version
 ```
 
 The release assets are named:
 
 ```text
-duck-fs-<version>-<target>.tar.gz
+duck-media-<version>-<target>.tar.gz
 ```
 
 > If no release has been published yet, the release download will fail. Use Option 2 below, or as a maintainer publish a version tag to trigger the GitHub release workflow:
 >
 > ```sh
-> git tag v1.0.14
-> git push origin v1.0.14
+> git tag v1.0.0
+> git push origin v1.0.0
 > ```
 
 ## Option 2: Build and install directly from GitHub
@@ -96,12 +96,12 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
 source "$HOME/.cargo/env"
 
 cargo install \
-  --git https://github.com/vanduc1102/duck-fs \
+  --git https://github.com/vanduc1102/duck-media \
   --locked \
   --force
 
 export PATH="$HOME/.cargo/bin:$PATH"
-duck-fs --version
+duck-media --version
 ```
 
 ### Alpine Linux
@@ -109,7 +109,7 @@ duck-fs --version
 ```sh
 sudo apk add --no-cache build-base git cargo rust
 cargo install \
-  --git https://github.com/vanduc1102/duck-fs \
+  --git https://github.com/vanduc1102/duck-media \
   --locked \
   --force
 ```
@@ -119,19 +119,19 @@ cargo install \
 If `git` is unavailable on the server:
 
 ```sh
-curl -fL https://github.com/vanduc1102/duck-fs/archive/refs/heads/main.tar.gz | tar -xz
-cd duck-fs-main
+curl -fL https://github.com/vanduc1102/duck-media/archive/refs/heads/main.tar.gz | tar -xz
+cd duck-media-main
 cargo install --path . --locked --force
 ```
 
 ## Verify and run
 
 ```sh
-duck-fs --version
-duck-fs -A -b 0.0.0.0 -p 8080 /path/to/share
+duck-media --version
+duck-media -A -b 0.0.0.0 -p 8080 /path/to/share
 ```
 
-Add `~/.cargo/bin` to your shell profile if `duck-fs` is not found after a fresh login:
+Add `~/.cargo/bin` to your shell profile if `duck-media` is not found after a fresh login:
 
 ```sh
 echo 'export PATH="$HOME/.cargo/bin:$PATH"' >> ~/.bashrc
@@ -140,23 +140,23 @@ source ~/.bashrc
 
 ## Run as a daemon (systemd)
 
-On a Linux server with systemd, run duck-fs as a dedicated unprivileged service so it starts at boot and restarts automatically after failures.
+On a Linux server with systemd, run duck-media as a dedicated unprivileged service so it starts at boot and restarts automatically after failures.
 
 ### 1. Create the service user and data directory
 
 ```sh
-sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin duck-fs
-sudo mkdir -p /etc/duck-fs /srv/duck-fs
-sudo chown duck-fs:duck-fs /srv/duck-fs
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin duck-media
+sudo mkdir -p /etc/duck-media /srv/duck-media
+sudo chown duck-media:duck-media /srv/duck-media
 ```
 
-Place the files you want to serve in `/srv/duck-fs`, or change `serve-path` and `ReadWritePaths` below to match your own directory.
+Place the files you want to serve in `/srv/duck-media`, or change `serve-path` and `ReadWritePaths` below to match your own directory.
 
 ### 2. Create the configuration file
 
 ```sh
-sudo tee /etc/duck-fs/config.yaml >/dev/null <<'EOF'
-serve-path: /srv/duck-fs
+sudo tee /etc/duck-media/config.yaml >/dev/null <<'EOF'
+serve-path: /srv/duck-media
 bind: 0.0.0.0
 port: 8080
 auth:
@@ -165,8 +165,8 @@ allow-upload: true
 allow-delete: true
 allow-search: true
 EOF
-sudo chown root:duck-fs /etc/duck-fs/config.yaml
-sudo chmod 0640 /etc/duck-fs/config.yaml
+sudo chown root:duck-media /etc/duck-media/config.yaml
+sudo chmod 0640 /etc/duck-media/config.yaml
 ```
 
 Replace `change-this-password` before exposing the server. Use `-A` / `allow-all: true` only if you really want unauthenticated read-write access. See the [configuration file](../README.md#configuration-file) docs for all options.
@@ -174,46 +174,46 @@ Replace `change-this-password` before exposing the server. Use `-A` / `allow-all
 ### 3. Create the systemd service
 
 ```sh
-sudo tee /etc/systemd/system/duck-fs.service >/dev/null <<'EOF'
+sudo tee /etc/systemd/system/duck-media.service >/dev/null <<'EOF'
 [Unit]
-Description=duck-fs file server
+Description=duck-media file server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=duck-fs
-Group=duck-fs
-WorkingDirectory=/srv/duck-fs
-ExecStart=/usr/local/bin/duck-fs --config /etc/duck-fs/config.yaml
+User=duck-media
+Group=duck-media
+WorkingDirectory=/srv/duck-media
+ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/duck-fs
+ReadWritePaths=/srv/duck-media
 
 [Install]
 WantedBy=multi-user.target
 EOF
 ```
 
-A copy of this unit file is also available at [`scripts/duck-fs.service`](../scripts/duck-fs.service). If you serve a different directory, update both `serve-path` in the config and `ReadWritePaths` in the unit file, and set `WorkingDirectory` if needed.
+A copy of this unit file is also available at [`scripts/duck-media.service`](../scripts/duck-media.service). If you serve a different directory, update both `serve-path` in the config and `ReadWritePaths` in the unit file, and set `WorkingDirectory` if needed.
 
 ### 4. Start and enable the service
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable --now duck-fs
-sudo systemctl status duck-fs
+sudo systemctl enable --now duck-media
+sudo systemctl status duck-media
 ```
 
 Check the health endpoint and follow logs:
 
 ```sh
-curl http://127.0.0.1:8080/__duck-fs__/health
-journalctl -u duck-fs -f
+curl http://127.0.0.1:8080/__duck-media__/health
+journalctl -u duck-media -f
 ```
 
 To expose the port, allow it in your firewall, for example:
@@ -227,45 +227,45 @@ sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
 ### Manage the service
 
 ```sh
-sudo systemctl restart duck-fs   # restart after config or binary changes
-sudo systemctl stop duck-fs      # stop
-sudo systemctl disable duck-fs   # disable at boot
+sudo systemctl restart duck-media   # restart after config or binary changes
+sudo systemctl stop duck-media      # stop
+sudo systemctl disable duck-media   # disable at boot
 ```
 
-To update the binary, reinstall it with the installer or `cargo install`, then run `sudo systemctl restart duck-fs`.
+To update the binary, reinstall it with the installer or `cargo install`, then run `sudo systemctl restart duck-media`.
 
 ### Serving a mounted shared folder
 
-If duck-fs should serve a shared folder mounted at, for example, `/mnt/shared`, update the config and unit file to use that mount point:
+If duck-media should serve a shared folder mounted at, for example, `/mnt/shared`, update the config and unit file to use that mount point:
 
-1. Set `serve-path: /mnt/shared` in `/etc/duck-fs/config.yaml`.
+1. Set `serve-path: /mnt/shared` in `/etc/duck-media/config.yaml`.
 2. Make sure the share is mounted at boot with `_netdev` in `/etc/fstab`. For example:
 
 ```text
 # SMB/CIFS
-//server/share /mnt/shared cifs credentials=/etc/duck-fs/smb.credentials,uid=duck-fs,gid=duck-fs,file_mode=0660,dir_mode=0770,_netdev,nofail 0 0
+//server/share /mnt/shared cifs credentials=/etc/duck-media/smb.credentials,uid=duck-media,gid=duck-media,file_mode=0660,dir_mode=0770,_netdev,nofail 0 0
 
 # NFS
 server:/export/share /mnt/shared nfs4 _netdev,nofail 0 0
 ```
 
-Keep `/etc/duck-fs/smb.credentials` owned by root with mode `0600`. Prefer mounting under `/mnt` or `/srv`; `ProtectHome=true` blocks paths under `/home`, `/root`, and `/run/user`.
+Keep `/etc/duck-media/smb.credentials` owned by root with mode `0600`. Prefer mounting under `/mnt` or `/srv`; `ProtectHome=true` blocks paths under `/home`, `/root`, and `/run/user`.
 
 3. Update the systemd unit so it waits for the mount and allows writes to that path:
 
 ```ini
 [Unit]
-Description=duck-fs file server
+Description=duck-media file server
 After=network-online.target remote-fs.target
 Wants=network-online.target remote-fs.target
 RequiresMountsFor=/mnt/shared
 
 [Service]
 Type=simple
-User=duck-fs
-Group=duck-fs
+User=duck-media
+Group=duck-media
 WorkingDirectory=/mnt/shared
-ExecStart=/usr/local/bin/duck-fs --config /etc/duck-fs/config.yaml
+ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -280,74 +280,74 @@ ReadWritePaths=/mnt/shared
 WantedBy=multi-user.target
 ```
 
-`ReadWritePaths` must contain the actual share mount point; under `ProtectSystem=strict`, duck-fs cannot write anywhere else. If the share should be read-only, use `ReadOnlyPaths=/mnt/shared` instead and disable uploads/deletes in the config.
+`ReadWritePaths` must contain the actual share mount point; under `ProtectSystem=strict`, duck-media cannot write anywhere else. If the share should be read-only, use `ReadOnlyPaths=/mnt/shared` instead and disable uploads/deletes in the config.
 
-4. Grant the `duck-fs` user access to the share. On a local filesystem or SMB/CIFS mount this can be done with the `uid=`/`gid=` mount options above. For a group-based share, add the service user to the group and make sure the share is readable/writable by that group:
+4. Grant the `duck-media` user access to the share. On a local filesystem or SMB/CIFS mount this can be done with the `uid=`/`gid=` mount options above. For a group-based share, add the service user to the group and make sure the share is readable/writable by that group:
 
 ```sh
-sudo usermod -aG shared duck-fs
+sudo usermod -aG shared duck-media
 sudo chgrp shared /mnt/shared
 sudo chmod 2775 /mnt/shared
 ```
 
-For NFS, UID/GID mapping must also allow `duck-fs` to access the exported files (matching UID/GID or server-side identity mapping).
+For NFS, UID/GID mapping must also allow `duck-media` to access the exported files (matching UID/GID or server-side identity mapping).
 
 5. Verify the mount before starting the service, then restart it:
 
 ```sh
 findmnt /mnt/shared
 sudo systemctl daemon-reload
-sudo systemctl restart duck-fs
+sudo systemctl restart duck-media
 ```
 
 `RequiresMountsFor=/mnt/shared` makes systemd wait for the mount and bind the service to it, avoiding the service serving an empty directory before the network share is mounted.
 
 ## Update / reinstall
 
-From the web UI, open the **About** modal (info icon in the topbar) and click **Upgrade to vX.Y.Z**. This downloads the latest platform release, replaces the binary on disk, and asks you to restart duck-fs.
+From the web UI, open the **About** modal (info icon in the topbar) and click **Upgrade to vX.Y.Z**. This downloads the latest platform release, replaces the binary on disk, and asks you to restart duck-media.
 
 ### Binary installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-fs/main/scripts/install-linux.sh | sudo bash
-sudo systemctl restart duck-fs   # if running as a systemd service
+curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh | sudo bash
+sudo systemctl restart duck-media   # if running as a systemd service
 ```
 
 ### Cargo
 
 ```sh
 cargo install \
-  --git https://github.com/vanduc1102/duck-fs \
+  --git https://github.com/vanduc1102/duck-media \
   --locked \
   --force
 ```
 
 ### Self-upgrade permissions
 
-The in-app upgrade needs write access to the directory containing the running binary. If duck-fs runs as an unprivileged systemd service with `NoNewPrivileges=true` and `ProtectSystem=strict`, `/usr/local/bin` is read-only and elevation cannot prompt for a password.
+The in-app upgrade needs write access to the directory containing the running binary. If duck-media runs as an unprivileged systemd service with `NoNewPrivileges=true` and `ProtectSystem=strict`, `/usr/local/bin` is read-only and elevation cannot prompt for a password.
 
-For systemd deployments, keep the real binary in a directory owned by the `duck-fs` user and link `/usr/local/bin/duck-fs` to it:
+For systemd deployments, keep the real binary in a directory owned by the `duck-media` user and link `/usr/local/bin/duck-media` to it:
 
 ```sh
-sudo mkdir -p /opt/duck-fs
-sudo chown duck-fs:duck-fs /opt/duck-fs
-sudo install -m 0755 /usr/local/bin/duck-fs /opt/duck-fs/duck-fs
-sudo chown duck-fs:duck-fs /opt/duck-fs/duck-fs
-sudo ln -sfn /opt/duck-fs/duck-fs /usr/local/bin/duck-fs
+sudo mkdir -p /opt/duck-media
+sudo chown duck-media:duck-media /opt/duck-media
+sudo install -m 0755 /usr/local/bin/duck-media /opt/duck-media/duck-media
+sudo chown duck-media:duck-media /opt/duck-media/duck-media
+sudo ln -sfn /opt/duck-media/duck-media /usr/local/bin/duck-media
 ```
 
 Then update the systemd unit:
 
 ```ini
-ExecStart=/opt/duck-fs/duck-fs --config /etc/duck-fs/config.yaml
-ReadWritePaths=/opt/duck-fs /srv/duck-fs
+ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
+ReadWritePaths=/opt/duck-media /srv/duck-media
 ```
 
 Reload and restart the service:
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl restart duck-fs
+sudo systemctl restart duck-media
 ```
 
 Docker images should be updated by pulling a newer image tag instead of upgrading inside the container.
