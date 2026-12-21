@@ -34,10 +34,10 @@ scripts/check.sh
 
 ```sh
 git add Cargo.toml Cargo.lock CHANGELOG.md README.md docs scripts .github
-git commit -m "chore: release v1.0.0"
-git tag v1.0.0
+git commit -m "chore: release v1.0.1"
+git tag v1.0.1
 git push origin main
-git push origin v1.0.0
+git push origin v1.0.1
 ```
 
 Pushing a tag matching `v*.*.*` triggers `.github/workflows/release.yaml`, which:
@@ -47,16 +47,12 @@ Pushing a tag matching `v*.*.*` triggers `.github/workflows/release.yaml`, which
 - publishes Docker images when `DOCKERHUB_TOKEN` is configured
 - publishes the crate when `CRATES_IO_API_TOKEN` is configured
 
-## Note on the v1.0.0 tag (duck-media reset)
+## Version numbers after the duck-media rename
 
-Version `1.0.0` originally shipped as duck-fs (2026-12-18). The duck-media
-rename resets the version to `1.0.0` as a new product line, so before tagging
-the duck-media `v1.0.0` release the maintainer must explicitly redefine the
-tag: delete the remote `v1.0.0` tag and its GitHub release (old
-`duck-fs-v1.0.0-*` assets), then push a fresh `v1.0.0` tag on the duck-media
-commit (assets become `duck-media-v1.0.0-*`). Do not silently force-push the
-tag; record the move in the release PR. The CHANGELOG keeps both entries,
-the historical one annotated `(duck-fs)`.
+Version `1.0.0` originally shipped as duck-fs (2026-12-18) and its `v1.0.0`
+tag is historical. The duck-media product line therefore starts at **1.0.1**;
+do not reuse the `v1.0.0` tag for duck-media. The CHANGELOG keeps the
+historical duck-fs 1.0.0 entry annotated `(duck-fs)`.
 
 ## Rebuilding an existing tag
 
@@ -64,7 +60,7 @@ If a tag was pushed before workflows were active or a release needs to be rebuil
 run the Release workflow manually from `main`:
 
 ```sh
-gh workflow run release.yaml --ref main -f tag=v1.0.0
+gh workflow run release.yaml --ref main -f tag=v1.0.1
 ```
 
 Or use **GitHub → Actions → Release → Run workflow** and enter the existing tag.
