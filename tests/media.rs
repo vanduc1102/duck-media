@@ -751,6 +751,116 @@ fn subtitle_fetch_downloads_only_missing_and_caches_login() -> Result<(), Error>
     Ok(())
 }
 
+fn ffprobe_streams(path: &Path) -> Result<Value, Error> {
+    let out = Command::new("ffprobe")
+        .args(["-v", "quiet", "-print_format", "json", "-show_streams"])
+        .arg(path)
+        .output()?;
+    assert!(
+        out.status.success(),
+        "ffprobe failed for {}",
+        path.display()
+    );
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
+#[rstest]
+fn normalize_with_language_defaults() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    let clips = server.root().join("clips");
+    std::fs::create_dir_all(&clips)?;
+    let srt_en = clips.join("src.en.srt");
+    let srt_vi = clips.join("src.vi.srt");
+    std::fs::write(&srt_en, "1\n00:00:00,000 --> 00:00:01,000\nHello\n\n")?;
+    std::fs::write(&srt_vi, "1\n00:00:00,000 --> 00:00:01,000\nXin chao\n\n")?;
+    run_ok(
+        Command::new("ffmpeg")
+            .args(["-y", "-hide_banner", "-loglevel", "error"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "color=c=purple:s=320x240:d=1:r=10"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "sine=frequency=440:d=1"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "sine=frequency=550:d=1"])
+            .arg("-i")
+            .arg(&srt_en)
+            .arg("-i")
+            .arg(&srt_vi)
+            .args([
+                "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:s", "-map", "4:s",
+            ])
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-c:a",
+                "aac",
+                "-c:s",
+                "srt",
+            ])
+            .args([
+                "-metadata:s:a:0",
+                "language=eng",
+                "-metadata:s:a:1",
+                "language=fra",
+            ])
+            .args([
+                "-metadata:s:s:0",
+                "language=eng",
+                "-metadata:s:s:1",
+                "language=vie",
+            ])
+            .arg(clips.join("multilang.mkv")),
+    )?;
+
+    let finished = create_and_wait(
+        &server.url(),
+        &json!({
+            "action": "normalize",
+            "source": "/clips/multilang.mkv",
+            "profile": "lg-safe",
+            "audio_language": "en",
+            "subtitle_language": "vi",
+            "replace_source": true,
+        }),
+    )?;
+    assert_eq!(finished["status"], "completed", "{finished}");
+    let out_path = clips.join("multilang.mp4");
+    assert!(out_path.is_file());
+    assert!(!clips.join("multilang.mkv").exists());
+
+    let streams = ffprobe_streams(&out_path)?;
+    let audio: Vec<&Value> = streams["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["codec_type"] == "audio")
+        .collect();
+    assert_eq!(audio.len(), 2, "{streams}");
+    let first_lang = audio[0]["tags"]["language"]
+        .as_str()
+        .unwrap_or_default()
+        .to_lowercase();
+    assert!(first_lang.starts_with("en"), "default audio: {first_lang}");
+    assert_eq!(audio[0]["disposition"]["default"], 1, "{streams}");
+    assert_eq!(audio[1]["disposition"]["default"], 0, "{streams}");
+
+    let sidecars: Vec<String> = std::fs::read_dir(&clips)?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("multilang.") && n.ends_with(".srt"))
+        .collect();
+    assert_eq!(sidecars.len(), 1, "sidecars: {sidecars:?}");
+    assert!(sidecars[0].contains("vie"), "sidecars: {sidecars:?}");
+    Ok(())
+}
+
 /// Live OpenSubtitles check — ignored in CI (needs a real API key + network):
 /// `DUCK_MEDIA_OPENSUBTITLES_API_KEY=… cargo test --test media -- --ignored`
 #[test]

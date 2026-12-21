@@ -385,6 +385,20 @@
               <div class="form-text">Keep the original file and save the converted MP4 next to it.</div>
             </div>
           </div>
+          <div id="mediaLanguageRow" class="mb-3 hidden">
+            <span class="form-label d-block">Language defaults</span>
+            <div class="row g-2">
+              <div class="col-md-6">
+                <label for="mediaAudioLanguage" class="form-label small">Default audio language</label>
+                <input type="text" class="form-control" id="mediaAudioLanguage" placeholder="e.g. en, vi" autocomplete="off" spellcheck="false">
+              </div>
+              <div class="col-md-6">
+                <label for="mediaSubtitleLanguage" class="form-label small">Default subtitle language</label>
+                <input type="text" class="form-control" id="mediaSubtitleLanguage" placeholder="e.g. en, vi" autocomplete="off" spellcheck="false">
+              </div>
+            </div>
+            <div class="form-text">Two- or three-letter ISO codes, optional. Audio in this language is placed first and marked default (all tracks kept); only text subtitles in this language are extracted as sidecars.</div>
+          </div>
           <div id="mediaFetchRow" class="hidden">
             <label for="mediaFetchLanguages" class="form-label">Subtitle languages (comma-separated)</label>
             <input type="text" class="form-control mb-2" id="mediaFetchLanguages" value="vi,en">

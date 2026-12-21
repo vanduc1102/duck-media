@@ -67,7 +67,14 @@ A scan reports machine-readable reasons (`container_unsupported`,
   **Keep both files** (original kept alongside the converted MP4).
   **Convert** forces MKV → MP4 (destination defaults to `<stem>.mp4`).
   Both dialogs let you pick the LG TV profile; **Check compatibility**
-  opens the same profile picker before scanning.
+  opens the same profile picker before scanning. Both also accept optional
+  **Default audio language** and **Default subtitle language** fields
+  (2- or 3-letter ISO codes): audio tracks in that language are mapped
+  first and marked default (all tracks are kept; original order is kept
+  with a warning if none match), and only text subtitles in the chosen
+  language are extracted as sidecars (falls back to all text subtitles
+  with a warning if none match). Blank fields keep the previous
+  behaviour.
 - Streams that already satisfy the profile are **stream-copied**;
   only offending streams transcode (video → H.264 at `--media-crf`,
   default 18, scaled down only past the profile maximum; audio → AAC).

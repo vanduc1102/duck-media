@@ -5429,15 +5429,24 @@ function openMediaReport(task) {
   modal?.show();
 }
 
-async function normalizeMediaSources(sources, profile, replaceSource) {
+async function normalizeMediaSources(
+  sources,
+  profile,
+  replaceSource,
+  audioLanguage,
+  subtitleLanguage,
+) {
   for (const source of sources) {
     try {
-      await createMediaTask({
+      const payload = {
         action: "normalize",
         source,
         profile: profile || mediaDefaultProfile,
         replace_source: !!replaceSource,
-      });
+      };
+      if (audioLanguage) payload.audio_language = audioLanguage;
+      if (subtitleLanguage) payload.subtitle_language = subtitleLanguage;
+      await createMediaTask(payload);
     } catch (err) {
       showToast(`Normalize failed to start for ${source}: ${err.message}`, "danger");
     }
@@ -5545,10 +5554,22 @@ function openMediaDialog(kind, sources, options = {}) {
     .getElementById("mediaReplaceRow")
     ?.classList.toggle("hidden", kind !== "normalize");
   document
+    .getElementById("mediaLanguageRow")
+    ?.classList.toggle(
+      "hidden",
+      kind !== "normalize" && kind !== "convert",
+    );
+  document
     .getElementById("mediaSubtitleRow")
     ?.classList.toggle("hidden", kind !== "subtitles");
   const replaceSource = document.getElementById("mediaReplaceSource");
   if (replaceSource) replaceSource.checked = true;
+  const audioLanguageInput = document.getElementById("mediaAudioLanguage");
+  if (audioLanguageInput) audioLanguageInput.value = "";
+  const subtitleLanguageInput = document.getElementById(
+    "mediaSubtitleLanguage",
+  );
+  if (subtitleLanguageInput) subtitleLanguageInput.value = "";
   const results = document.getElementById("mediaSubtitleResults");
   if (results) results.innerHTML = "";
   const status = document.getElementById("mediaStatusText");
@@ -5713,6 +5734,14 @@ async function mediaDialogPrimary() {
   if (!mediaDialogState) return;
   const { kind, sources } = mediaDialogState;
   const profile = document.getElementById("mediaProfileSelect")?.value;
+  const audioLanguage =
+    document.getElementById("mediaAudioLanguage")?.value.trim().toLowerCase() ||
+    "";
+  const subtitleLanguage =
+    document
+      .getElementById("mediaSubtitleLanguage")
+      ?.value.trim()
+      .toLowerCase() || "";
   try {
     if (kind === "compat-check") {
       await checkCompatibility(sources[0], profile);
@@ -5720,15 +5749,24 @@ async function mediaDialogPrimary() {
       const replace =
         document.querySelector('input[name="mediaReplaceMode"]:checked')
           ?.value !== "keep";
-      await normalizeMediaSources(sources, profile, replace);
+      await normalizeMediaSources(
+        sources,
+        profile,
+        replace,
+        audioLanguage,
+        subtitleLanguage,
+      );
     } else if (kind === "convert") {
       for (const source of sources) {
-        await createMediaTask({
+        const payload = {
           action: "convert",
           source,
           profile,
           replace_source: false,
-        });
+        };
+        if (audioLanguage) payload.audio_language = audioLanguage;
+        if (subtitleLanguage) payload.subtitle_language = subtitleLanguage;
+        await createMediaTask(payload);
       }
       showToast(`Convert started for ${sources.length} file(s).`, "success");
     } else if (kind === "subtitle-fetch") {
