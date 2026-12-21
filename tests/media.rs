@@ -80,6 +80,28 @@ fn media_disabled_without_allow_flag(server: TestServer) -> Result<(), Error> {
 }
 
 #[rstest]
+fn media_profiles_endpoint_lists_presets() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    let text =
+        reqwest::blocking::get(format!("{}__duck-media__/media/profiles", server.url()))?.text()?;
+    let profiles: Value = serde_json::from_str(&text)?;
+    assert_eq!(profiles["default"], "lg-safe");
+    let ids: Vec<&str> = profiles["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&"lg-safe") && ids.contains(&"lg-remux"),
+        "{ids:?}"
+    );
+    Ok(())
+}
+
+#[rstest]
 fn media_tools_endpoint_reports_system_tools() -> Result<(), Error> {
     let Some(server) = start_media_server()? else {
         return Ok(());
