@@ -916,6 +916,76 @@ fn normalize_is_skipped_unless_forced() -> Result<(), Error> {
     Ok(())
 }
 
+#[rstest]
+fn media_probe_endpoint_reports_stream_languages() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    let clips = server.root().join("clips");
+    std::fs::create_dir_all(&clips)?;
+    let srt = clips.join("s.srt");
+    std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:01,000\nHi\n\n")?;
+    run_ok(
+        Command::new("ffmpeg")
+            .args(["-y", "-hide_banner", "-loglevel", "error"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "color=c=red:s=320x240:d=1:r=10"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "sine=frequency=440:d=1"])
+            .arg("-i")
+            .arg(&srt)
+            .args(["-map", "0:v", "-map", "1:a", "-map", "2:s"])
+            .args([
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-c:a",
+                "aac",
+                "-c:s",
+                "srt",
+            ])
+            .args([
+                "-metadata:s:a:0",
+                "language=eng",
+                "-metadata:s:s:0",
+                "language=vie",
+            ])
+            .arg(clips.join("probe.mkv")),
+    )?;
+    std::fs::create_dir_all(clips.join("adir"))?;
+
+    let fetch = |path: &str| -> Result<(StatusCode, Value), Error> {
+        let resp = reqwest::blocking::get(format!(
+            "{}__duck-media__/media/probe?path={}",
+            server.url(),
+            urlencoding::encode(path)
+        ))?;
+        let status = resp.status();
+        let text = resp.text()?;
+        Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+    };
+
+    let (status, info) = fetch("/clips/probe.mkv")?;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info["audio"][0]["language"], "eng", "{info}");
+    assert_eq!(info["subtitles"][0]["language"], "vie", "{info}");
+    assert_eq!(info["video"][0]["codec"], "h264", "{info}");
+
+    // Second call is served from the probe cache and returns the same data.
+    let (status, again) = fetch("/clips/probe.mkv")?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(again, info);
+
+    let (status, _) = fetch("/clips/adir")?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = fetch("/clips/missing.mkv")?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
 /// Live OpenSubtitles check — ignored in CI (needs a real API key + network):
 /// `DUCK_MEDIA_OPENSUBTITLES_API_KEY=… cargo test --test media -- --ignored`
 #[test]

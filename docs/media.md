@@ -79,7 +79,10 @@ A scan reports machine-readable reasons (`container_unsupported`,
   with a warning if none match), and only text subtitles in the chosen
   language are extracted as sidecars (falls back to all text subtitles
   with a warning if none match). Blank fields keep the previous
-  behaviour.
+  behaviour. The language pickers are filled from the selected file's
+  actual streams (ffprobe, via `GET media/probe`), so you choose from the
+  languages that really exist in the video; opening Normalize from the
+  compatibility report closes the report dialog first.
 - Streams that already satisfy the profile are **stream-copied**;
   only offending streams transcode (video → H.264 at `--media-crf`,
   default 18, scaled down only past the profile maximum; audio → AAC).

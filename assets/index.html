@@ -395,11 +395,15 @@
             <div class="row g-2">
               <div class="col-md-6">
                 <label for="mediaAudioLanguage" class="form-label small">Default audio language</label>
-                <input type="text" class="form-control" id="mediaAudioLanguage" placeholder="e.g. en, vi" autocomplete="off" spellcheck="false">
+                <select class="form-select" id="mediaAudioLanguage">
+                  <option value="">Keep original order</option>
+                </select>
               </div>
               <div class="col-md-6">
                 <label for="mediaSubtitleLanguage" class="form-label small">Default subtitle language</label>
-                <input type="text" class="form-control" id="mediaSubtitleLanguage" placeholder="e.g. en, vi" autocomplete="off" spellcheck="false">
+                <select class="form-select" id="mediaSubtitleLanguage">
+                  <option value="">All text subtitles</option>
+                </select>
               </div>
             </div>
             <div class="form-text">Two- or three-letter ISO codes, optional. Audio in this language is placed first and marked default (all tracks kept); only text subtitles in this language are extracted as sidecars.</div>

@@ -196,7 +196,7 @@ Wants=network-online.target
 Type=simple
 User=duck-media
 Group=duck-media
-WorkingDirectory=/srv/duck-media
+WorkingDirectory=/mnt
 ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
@@ -205,7 +205,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 Environment=DUCK_MEDIA_DATA_DIR=/var/lib/duck-media
-ReadWritePaths=/srv/duck-media /opt/duck-media /var/lib/duck-media
+ReadWritePaths=/mnt /opt/duck-media /var/lib/duck-media
 
 [Install]
 WantedBy=multi-user.target
