@@ -201,13 +201,14 @@ fn media_profiles_endpoint_lists_presets() -> Result<(), Error> {
 }
 
 #[rstest]
-fn compat_scan_reports_incompatible_and_persists() -> Result<(), Error> {
+fn scan_normalize_and_rescan() -> Result<(), Error> {
     let Some(server) = start_media_server()? else {
         return Ok(());
     };
     generate_library(server.root())?;
     let base = server.url();
 
+    // Recursive scan of the folder.
     let scanned = create_and_wait(&base, &json!({"action": "compat-scan", "source": "/clips"}))?;
     assert_eq!(scanned["status"], "completed", "{scanned}");
     let entries = scanned["media"]["entries"].as_array().unwrap();
@@ -222,14 +223,123 @@ fn compat_scan_reports_incompatible_and_persists() -> Result<(), Error> {
     assert!(codes.contains(&"container_unsupported"), "{codes:?}");
     assert!(codes.contains(&"subtitle_styled"), "{codes:?}");
 
-    // Scan persisted to SQLite and readable via the history endpoint.
-    let text = reqwest::blocking::get(format!(
+    // Scan persisted to SQLite.
+    let scans: Value = reqwest::blocking::get(format!(
         "{}__duck-media__/media/scans?path=clips",
         server.url()
     ))?
-    .text()?;
-    let scans: Value = serde_json::from_str(&text)?;
+    .json()?;
     assert_eq!(scans["scans"].as_array().unwrap().len(), 1, "{scans}");
+
+    // Normalize (dest + replace_source defaults).
+    let normalized = create_and_wait(
+        &base,
+        &json!({"action": "normalize", "source": "/clips/movie.mkv"}),
+    )?;
+    assert_eq!(normalized["status"], "completed", "{normalized}");
+    assert!(
+        !server.root().join("clips/movie.mkv").exists(),
+        "source replaced"
+    );
+    assert!(
+        server.root().join("clips/movie.mp4").exists(),
+        "mp4 created"
+    );
+    let sidecars: Vec<_> = std::fs::read_dir(server.root().join("clips"))?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".srt"))
+        .collect();
+    assert!(
+        sidecars
+            .iter()
+            .any(|n| n.starts_with("movie.") && n.ends_with(".srt")),
+        "expected extracted movie.<lang>.srt sidecar, dir had {sidecars:?}"
+    );
+
+    // Re-scan the single converted file: now compatible.
+    let rescanned = create_and_wait(
+        &base,
+        &json!({"action": "compat-scan", "source": "/clips/movie.mp4"}),
+    )?;
+    let entries = rescanned["media"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["compatible"], true, "{rescanned}");
+
+    // Job history persisted.
+    let jobs: Value =
+        reqwest::blocking::get(format!("{}__duck-media__/media/jobs", server.url()))?.json()?;
+    let actions: Vec<&str> = jobs["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| j["action"].as_str().unwrap())
+        .collect();
+    assert!(actions.contains(&"normalize"), "{actions:?}");
+    assert!(server.data.path().join("duck-media.db").exists());
+    Ok(())
+}
+
+#[rstest]
+fn convert_mkv_to_mp4_and_cancel_cleans_partial() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    let base = server.url();
+    let long = server.root().join("long.mkv");
+    run_ok(
+        Command::new("ffmpeg")
+            .args(["-y", "-hide_banner", "-loglevel", "error"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "color=c=red:s=320x240:d=30:r=10"])
+            .arg("-f")
+            .arg("lavfi")
+            .args(["-i", "sine=frequency=220:d=30"])
+            .args([
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&long),
+    )?;
+
+    let resp = create_task(
+        &base,
+        &json!({"action": "convert", "source": "/long.mkv", "destination": "/long.mp4", "replace_source": false}),
+    )?;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let created: Value = serde_json::from_str(&resp.text()?)?;
+    let id = created["id"].as_u64().unwrap();
+    let cancel = reqwest::blocking::Client::new()
+        .post(format!("{}/{id}/cancel", tasks_url(&base)))
+        .send()?;
+    assert!(cancel.status().is_success() || cancel.status() == StatusCode::ACCEPTED);
+    let finished = wait_task(&base, id)?;
+    // Either canceled (usual) or already done on a very fast machine.
+    assert!(
+        matches!(finished["status"].as_str(), Some("canceled" | "completed")),
+        "{finished}"
+    );
+    if finished["status"] == "canceled" {
+        assert!(long.exists(), "source must survive cancel");
+        let leftovers: Vec<_> = std::fs::read_dir(server.root())?
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains("duck-media-partial"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "partial files left behind: {leftovers:?}"
+        );
+    }
     Ok(())
 }
 

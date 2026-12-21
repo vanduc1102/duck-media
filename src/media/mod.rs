@@ -2,6 +2,7 @@
 // Probe/profile/store APIs are consumed by the scan/convert tasks (#6/#7).
 #![allow(dead_code)]
 
+pub mod convert;
 pub mod probe;
 pub mod profiles;
 pub mod tools;
@@ -27,7 +28,7 @@ use crate::args::MediaArgs;
 use crate::store::Store;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 
 /// One reason a file is (or is not) compatible with a profile.
 #[derive(Debug, Clone, Serialize)]
@@ -119,6 +120,9 @@ pub struct MediaConfig {
     pub install_lock: Mutex<()>,
     pub profiles: profiles::Profiles,
     pub store: Option<Arc<Store>>,
+    pub crf: u32,
+    /// Guards concurrent ffmpeg transcodes (`--media-concurrency`).
+    pub transcode_sem: Arc<Semaphore>,
 }
 
 impl MediaConfig {
@@ -133,6 +137,8 @@ impl MediaConfig {
             install_lock: Mutex::new(()),
             profiles,
             store,
+            crf: media.media_crf,
+            transcode_sem: Arc::new(Semaphore::new(media.media_concurrency.max(1))),
         }))
     }
 

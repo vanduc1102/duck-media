@@ -61,11 +61,26 @@ pub enum TaskAction {
     /// Recursively check media files against an LG TV profile.
     #[serde(rename = "compat-scan")]
     CompatScan,
+    /// Convert a file so it is compatible with the chosen profile.
+    Normalize,
+    /// Convert MKV to MP4.
+    Convert,
 }
 
 impl TaskAction {
+    pub fn action_name(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::Move => "move",
+            Self::Info => "info",
+            Self::CompatScan => "compat-scan",
+            Self::Normalize => "normalize",
+            Self::Convert => "convert",
+        }
+    }
+
     pub fn is_media(self) -> bool {
-        matches!(self, Self::CompatScan)
+        matches!(self, Self::CompatScan | Self::Normalize | Self::Convert)
     }
 }
 
@@ -152,6 +167,8 @@ pub struct TaskSpec {
     pub serve_root: PathBuf,
     pub media: Option<Arc<MediaConfig>>,
     pub profile: Option<String>,
+    /// Replace the source file after a successful normalize/convert.
+    pub replace_source: bool,
 }
 
 #[derive(Default)]
@@ -184,6 +201,7 @@ pub struct Task {
     serve_root: PathBuf,
     media: Option<Arc<MediaConfig>>,
     profile: Option<String>,
+    replace_source: bool,
     created_at: u64,
     state: Mutex<TaskState>,
     canceled: AtomicBool,
@@ -204,6 +222,7 @@ impl Task {
             serve_root: spec.serve_root,
             media: spec.media,
             profile: spec.profile,
+            replace_source: spec.replace_source,
             created_at: now_ms(),
             state: Mutex::new(TaskState::default()),
             canceled: AtomicBool::new(false),

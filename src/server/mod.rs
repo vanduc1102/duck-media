@@ -100,6 +100,8 @@ struct TaskRequest {
     conflict: ConflictPolicy,
     #[serde(default)]
     profile: Option<String>,
+    #[serde(default)]
+    replace_source: Option<bool>,
 }
 
 impl Server {

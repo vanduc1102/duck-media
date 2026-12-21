@@ -249,6 +249,24 @@ pub fn build_cli() -> Command {
                 .help("YAML file defining a custom media profile"),
         )
         .arg(
+            Arg::new("media-crf")
+                .env("DUCK_MEDIA_MEDIA_CRF")
+                .hide_env(true)
+                .long("media-crf")
+                .value_parser(value_parser!(u32))
+                .value_name("n")
+                .help("x264 quality when transcoding video [default: 18]"),
+        )
+        .arg(
+            Arg::new("media-concurrency")
+                .env("DUCK_MEDIA_MEDIA_CONCURRENCY")
+                .hide_env(true)
+                .long("media-concurrency")
+                .value_parser(value_parser!(usize))
+                .value_name("n")
+                .help("ffmpeg jobs running at once [default: 1]"),
+        )
+        .arg(
             Arg::new("data-dir")
                 .env("DUCK_MEDIA_DATA_DIR")
                 .hide_env(true)
@@ -395,6 +413,10 @@ pub struct MediaArgs {
     #[default(default_media_profile())]
     pub media_profile: String,
     pub media_profile_file: Option<PathBuf>,
+    #[default(default_media_crf())]
+    pub media_crf: u32,
+    #[default(default_media_concurrency())]
+    pub media_concurrency: usize,
     pub data_dir: Option<PathBuf>,
     pub tools_dir: Option<PathBuf>,
     pub ffmpeg_path: Option<PathBuf>,
@@ -410,6 +432,14 @@ fn default_install_tools() -> bool {
 
 fn default_media_profile() -> String {
     "lg-safe".to_string()
+}
+
+fn default_media_crf() -> u32 {
+    18
+}
+
+fn default_media_concurrency() -> usize {
+    1
 }
 
 impl MediaArgs {
@@ -538,6 +568,18 @@ impl Args {
         }
         if let Some(v) = matches.get_one::<PathBuf>("media-profile-file") {
             args.media.media_profile_file = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<u32>("media-crf") {
+            args.media.media_crf = *v;
+        }
+        if args.media.media_crf > 51 {
+            bail!("media-crf must be between 0 and 51");
+        }
+        if let Some(v) = matches.get_one::<usize>("media-concurrency") {
+            args.media.media_concurrency = *v;
+        }
+        if args.media.media_concurrency == 0 {
+            args.media.media_concurrency = 1;
         }
         if let Some(v) = matches.get_one::<PathBuf>("data-dir") {
             args.media.data_dir = Some(v.clone());
