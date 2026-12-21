@@ -35,7 +35,7 @@ Install a specific release or directory:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh \
-  | sudo bash -s -- --version v1.0.2
+  | sudo bash -s -- --version v1.0.3
 ```
 
 ```sh
@@ -57,7 +57,7 @@ chmod +x install-linux.sh
 Choose the target matching your architecture. This example is for ARM64:
 
 ```sh
-VERSION=v1.0.2
+VERSION=v1.0.3
 TARGET=aarch64-unknown-linux-musl
 
 curl -fLO "https://github.com/vanduc1102/duck-media/releases/download/${VERSION}/duck-media-${VERSION}-${TARGET}.tar.gz"
@@ -75,8 +75,8 @@ duck-media-<version>-<target>.tar.gz
 > If no release has been published yet, the release download will fail. Use Option 2 below, or as a maintainer publish a version tag to trigger the GitHub release workflow:
 >
 > ```sh
-> git tag v1.0.2
-> git push origin v1.0.2
+> git tag v1.0.3
+> git push origin v1.0.3
 > ```
 
 ## Option 2: Build and install directly from GitHub

@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.3] - 2026-12-21
+
+### Features
+
+- Normalize/Convert dialogs can set a **default audio language** and **default subtitle language**: matching audio tracks are mapped first and marked default (all tracks kept, language metadata preserved), and only matching text subtitles are extracted as sidecars (`#47`).
+- Normalized/converted files are remembered in SQLite (`normalized_files`, schema v3); re-running Normalize/Convert on an unchanged file with the same profile is skipped unless the new **Force** checkbox is set (`#49`).
+- Easier, verified upgrades: release archives now publish SHA-256 checksums, the Linux installer verifies them and reports the version being replaced, and a new `duck-media --upgrade` CLI upgrades the binary headlessly (`#51`).
+
+### Bug Fixes
+
+- Media dialog UX: **Check compatibility** now opens a profile picker before scanning; Normalize offers an explicit **Replace source file** / **Keep both files** choice (also from the compatibility report); the OpenSubtitles settings form is properly labelled with a dedicated save button (`#45`).
+- MKV SRT subtitles (ffprobe codec `subrip`) were not recognized as text subtitles and were neither extracted as sidecars nor listed in the player; `subrip` and `webvtt` are now handled (`#47`).
+
+### Documentation
+
+- Installation guide: upgrade-ready systemd quick-start (`/opt/duck-media` binary dir, `ReadWritePaths`), documented UI-upgrade auth requirement, Docker caveat, and `DUCK_MEDIA_RELEASE_API_URL` override (`#53`).
+
 ## [1.0.2] - 2026-12-21
 
 ### Features
@@ -127,7 +144,7 @@ First duck-media release (versioned `1.0.1` because the historical `v1.0.0` tag 
 - Added a topbar cleanup button and modal for selecting temporary file types by OS.
 - Added a recursive cleanup API that removes matching macOS, Windows, and Linux temporary files while respecting delete permissions and read-only paths.
 
-## [1.0.3] - 2026-12-19
+## [1.0.3] - 2026-12-19 (duck-fs)
 
 ### Changes
 

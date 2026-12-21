@@ -14,7 +14,7 @@ Usage: install-linux.sh [options]
 Download and install a prebuilt duck-media binary from GitHub Releases.
 
 Options:
-  --version <tag>   Release tag to install, e.g. v1.0.2 (default: latest release)
+  --version <tag>   Release tag to install, e.g. v1.0.3 (default: latest release)
   --dir <path>      Install directory (default: /usr/local/bin or $INSTALL_DIR)
   -h, --help        Show this help
 

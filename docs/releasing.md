@@ -34,10 +34,10 @@ scripts/check.sh
 
 ```sh
 git add Cargo.toml Cargo.lock CHANGELOG.md README.md docs scripts .github
-git commit -m "chore: release v1.0.2"
-git tag v1.0.2
+git commit -m "chore: release v1.0.3"
+git tag v1.0.3
 git push origin main
-git push origin v1.0.2
+git push origin v1.0.3
 ```
 
 Pushing a tag matching `v*.*.*` triggers `.github/workflows/release.yaml`, which:
@@ -60,7 +60,7 @@ If a tag was pushed before workflows were active or a release needs to be rebuil
 run the Release workflow manually from `main`:
 
 ```sh
-gh workflow run release.yaml --ref main -f tag=v1.0.2
+gh workflow run release.yaml --ref main -f tag=v1.0.3
 ```
 
 Or use **GitHub → Actions → Release → Run workflow** and enter the existing tag.
