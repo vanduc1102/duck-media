@@ -113,6 +113,47 @@ impl Store {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Mark jobs left `running` by a previous process as failed/interrupted.
+    pub fn mark_interrupted_jobs(&self) {
+        let conn = self.lock();
+        let _ = conn.execute(
+            "UPDATE media_jobs SET status = 'failed', finished_at = ?1, \
+             error = COALESCE(error, 'interrupted by server restart') \
+             WHERE status = 'running'",
+            params![now_ms()],
+        );
+    }
+
+    /// Recent scan runs across all roots (newest first).
+    pub fn list_recent_scans(&self, limit: usize) -> Vec<Value> {
+        let conn = self.lock();
+        let mut stmt = match conn.prepare(
+            "SELECT id, root_rel, profile, status, started_at, finished_at, scanned, incompatible, skipped, error \
+             FROM scan_runs ORDER BY id DESC LIMIT ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok(json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "root": r.get::<_, String>(1)?,
+                    "profile": r.get::<_, String>(2)?,
+                    "status": r.get::<_, String>(3)?,
+                    "started_at": r.get::<_, i64>(4)?,
+                    "finished_at": r.get::<_, Option<i64>>(5)?,
+                    "scanned": r.get::<_, i64>(6)?,
+                    "incompatible": r.get::<_, i64>(7)?,
+                    "skipped": r.get::<_, i64>(8)?,
+                    "error": r.get::<_, Option<String>>(9)?,
+                }))
+            })
+            .ok();
+        rows.map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
     /// Startup pruning: stale probe rows (files gone), scan runs beyond
     /// `keep_runs` per root, media jobs older than 90 days.
     pub fn prune(&self, keep_runs: usize) {
@@ -567,6 +608,45 @@ mod tests {
             store.opensubtitles_settings().base_url,
             crate::media::subtitles::DEFAULT_BASE_URL
         );
+    }
+
+    #[test]
+    fn marks_running_jobs_interrupted_on_recovery() {
+        let (_dir, store) = temp_store();
+        let running = store
+            .start_job("normalize", "/a.mkv", Some("/a.mp4"), Some("lg-safe"), None)
+            .unwrap();
+        let done = store
+            .start_job("convert", "/b.mkv", Some("/b.mp4"), Some("lg-safe"), None)
+            .unwrap();
+        store.finish_job(done, "completed", None);
+        store.mark_interrupted_jobs();
+        let jobs = store.list_jobs(10);
+        let running_job = jobs.iter().find(|j| j["id"] == running).unwrap();
+        assert_eq!(running_job["status"], "failed");
+        assert!(running_job["finished_at"].is_i64());
+        assert!(running_job["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("interrupted"));
+        let done_job = jobs.iter().find(|j| j["id"] == done).unwrap();
+        assert_eq!(done_job["status"], "completed");
+    }
+
+    #[test]
+    fn recent_scans_list_across_roots() {
+        let (_dir, store) = temp_store();
+        store
+            .save_scan("/a", "lg-safe", "completed", 1, 2, 1, 0, 0, None, &[])
+            .unwrap();
+        store
+            .save_scan("/b", "lg-safe", "completed", 3, 4, 2, 1, 0, None, &[])
+            .unwrap();
+        assert_eq!(store.list_scans("/a").len(), 1);
+        let recent = store.list_recent_scans(10);
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0]["root"], "/b");
+        assert_eq!(recent[1]["root"], "/a");
     }
 
     #[test]

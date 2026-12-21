@@ -132,9 +132,13 @@ Resolution order for `ffmpeg`/`ffprobe`/`mkvmerge`:
 stores the ffprobe cache (keyed by path+size+mtime, so unchanged files
 aren't re-probed), compatibility scan history, and normalize/convert/
 subtitle job history, plus the OpenSubtitles settings you save from the
-subtitle dialog (endpoint/username/password — the one deliberate
-saved-secret exception, never returned by the API). It contains no
-other secrets or user accounts. If the DB
+subtitle dialog (endpoint/API key/username/password — write-only, never
+returned by the API). Scan history and jobs are browsable in the web UI
+(Tasks panel → **History**, and **View latest scan** in folder context
+menus). On startup, jobs left running by a crash are marked failed
+(interrupted) and orphaned `*.duck-media-partial*` temp files are
+removed. The DB contains no user accounts besides those saved
+OpenSubtitles settings. If the DB
 is corrupt/unwritable the server warns and continues in-memory.
 
 ## Limitations

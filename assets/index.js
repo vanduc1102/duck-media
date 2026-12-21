@@ -1637,6 +1637,19 @@ function runContextMenuAction(action, target) {
     case "compat-check-current":
       checkCompatibility(currentFolderPath()).catch(() => {});
       break;
+    case "view-last-scan": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file) {
+        const rel = joinRootPath(DATA.href, file.name).replace(/^\/+/, "");
+        viewLatestScanForPath(rel).catch(() => {});
+      }
+      break;
+    }
+    case "view-last-scan-current":
+      viewLatestScanForPath(currentFolderPath().replace(/^\/+/, "")).catch(
+        () => {},
+      );
+      break;
     case "normalize": {
       const file = DATA.paths && DATA.paths[index];
       if (file)
@@ -1834,6 +1847,7 @@ function itemContextMenuHtml(index) {
       parts.push(contextMenuSeparator());
       parts.push(
         contextMenuItem("compat-check-folder", ICONS.check, "Check folder compatibility"),
+        contextMenuItem("view-last-scan", ICONS.info, "View latest scan"),
       );
     } else if (isMedia) {
       const canMediaWrite = canWrite && !!file.allow_upload;
@@ -2083,6 +2097,11 @@ function backgroundContextMenuHtml() {
         "compat-check-current",
         ICONS.check,
         "Check folder compatibility",
+      ),
+      contextMenuItem(
+        "view-last-scan-current",
+        ICONS.info,
+        "View latest scan",
       ),
     );
   }
@@ -5593,8 +5612,109 @@ async function mediaDialogPrimary() {
   }
 }
 
+function formatHistoryTime(ms) {
+  return ms ? new Date(ms).toLocaleString() : "";
+}
+
+async function loadMediaHistory() {
+  if (!DATA || !DATA.allow_media) return;
+  const [scansRes, jobsRes] = await Promise.all([
+    fetch(mediaUrl("media/scans")),
+    fetch(mediaUrl("media/jobs?limit=20")),
+  ]);
+  const scans = scansRes.ok ? (await scansRes.json()).scans || [] : [];
+  const jobs = jobsRes.ok ? (await jobsRes.json()).jobs || [] : [];
+  renderMediaHistory(scans, jobs);
+}
+
+function renderMediaHistory(scans, jobs) {
+  const scansEl = document.getElementById("mediaHistoryScans");
+  if (scansEl) {
+    scansEl.innerHTML = scans.length
+      ? scans
+          .slice(0, 20)
+          .map((scan) => {
+            const root = scan.root ? `/${scan.root}` : "/";
+            return `<button type="button" class="btn btn-sm btn-outline-secondary text-start media-history-scan" data-scan-id="${scan.id}">
+              <div class="fw-semibold text-break">${escapeHtml(root)}</div>
+              <div class="small">${escapeHtml(scan.profile || "")} · ${escapeHtml(scan.status || "")} · ${scan.scanned ?? 0} scanned · ${scan.incompatible ?? 0} incompatible</div>
+              <div class="small text-secondary">${escapeHtml(formatHistoryTime(scan.started_at))}</div>
+            </button>`;
+          })
+          .join("")
+      : `<div class="text-secondary small">No stored scans yet.</div>`;
+  }
+  const jobsEl = document.getElementById("mediaHistoryJobs");
+  if (jobsEl) {
+    jobsEl.innerHTML = jobs.length
+      ? jobs
+          .map(
+            (job) => `<div class="border rounded p-2 small">
+              <div class="d-flex align-items-center gap-2">
+                <span class="badge task-badge ${taskActionBadgeClass(job.action)}">${escapeHtml(job.action)}</span>
+                <span class="badge task-badge ${taskStatusBadgeClass(job.status)} ms-auto">${escapeHtml(taskStatusLabel(job.status))}</span>
+              </div>
+              <div class="text-break">${escapeHtml(job.source || "")}${job.language ? ` · ${escapeHtml(job.language)}` : ""}</div>
+              ${job.error ? `<div class="text-danger text-break">${escapeHtml(job.error)}</div>` : ""}
+              <div class="text-secondary">${escapeHtml(formatHistoryTime(job.started_at))}</div>
+            </div>`,
+          )
+          .join("")
+      : `<div class="text-secondary small">No stored jobs yet.</div>`;
+  }
+}
+
+async function openStoredScanById(id) {
+  const res = await fetch(mediaUrl(`media/scans/${id}`));
+  if (!res.ok) {
+    showToast(`Could not load scan #${id}`, "danger");
+    return;
+  }
+  const scan = await res.json();
+  openMediaReport({
+    source: scan.root ? `/${scan.root}` : "/",
+    media: {
+      profile: scan.profile,
+      entries: scan.entries || [],
+      scanned: scan.scanned,
+      incompatible: scan.incompatible,
+      skipped: scan.skipped,
+    },
+  });
+}
+
+async function viewLatestScanForPath(relPath) {
+  const res = await fetch(
+    mediaUrl(`media/scans?path=${encodeURIComponent(relPath)}`),
+  );
+  const payload = res.ok ? await res.json() : { scans: [] };
+  const scans = payload.scans || [];
+  if (!scans.length) {
+    showToast("No stored scan for this folder yet.", "secondary");
+    return;
+  }
+  await openStoredScanById(scans[0].id);
+}
+
 function setupMediaUI() {
   if (!DATA || !DATA.allow_media) return;
+  document.getElementById("mediaHistory")?.classList.remove("hidden");
+  document
+    .getElementById("tasksOffcanvas")
+    ?.addEventListener("shown.bs.offcanvas", () => {
+      loadMediaHistory().catch(() => {});
+    });
+  document
+    .getElementById("mediaHistoryRefreshBtn")
+    ?.addEventListener("click", () => {
+      loadMediaHistory().catch(() => {});
+    });
+  document
+    .getElementById("mediaHistoryScans")
+    ?.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-scan-id]");
+      if (btn) openStoredScanById(Number(btn.dataset.scanId)).catch(() => {});
+    });
   document
     .getElementById("mediaActionBtn")
     ?.addEventListener("click", () => {

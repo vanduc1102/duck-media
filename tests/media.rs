@@ -292,13 +292,18 @@ fn scan_normalize_and_rescan() -> Result<(), Error> {
     assert!(codes.contains(&"container_unsupported"), "{codes:?}");
     assert!(codes.contains(&"subtitle_styled"), "{codes:?}");
 
-    // Scan persisted to SQLite.
+    // Scan persisted to SQLite and readable via the history endpoints
+    // (per-folder filter and global recent list).
     let scans: Value = reqwest::blocking::get(format!(
         "{}__duck-media__/media/scans?path=clips",
         server.url()
     ))?
     .json()?;
     assert_eq!(scans["scans"].as_array().unwrap().len(), 1, "{scans}");
+    let recent: Value =
+        reqwest::blocking::get(format!("{}__duck-media__/media/scans", server.url()))?.json()?;
+    assert_eq!(recent["scans"].as_array().unwrap().len(), 1, "{recent}");
+    assert_eq!(recent["scans"][0]["root"], "clips");
 
     // Normalize (dest + replace_source defaults).
     let normalized = create_and_wait(
@@ -512,6 +517,31 @@ fn subtitle_search_live() -> Result<(), Error> {
     let key = std::env::var("DUCK_MEDIA_OPENSUBTITLES_API_KEY")
         .expect("DUCK_MEDIA_OPENSUBTITLES_API_KEY must be set");
     assert!(!key.is_empty());
+    Ok(())
+}
+
+#[rstest]
+fn startup_cleans_orphaned_partial_files() -> Result<(), Error> {
+    let tmpdir = assert_fs::TempDir::new()?;
+    let data = assert_fs::TempDir::new()?;
+    std::fs::write(tmpdir.path().join("old.duck-media-partial.mp4"), b"x")?;
+    std::fs::write(tmpdir.path().join("movie.en.srt.duck-media-partial"), b"x")?;
+    std::fs::write(tmpdir.path().join("nested.mkv"), b"not media")?;
+    let port = port();
+    let child = spawn_media_child(tmpdir.path(), data.path(), &port, &[])?;
+    wait_for_port(&port);
+    let server = MediaServer {
+        child,
+        _tmpdir: tmpdir,
+        data,
+        port,
+    };
+    assert!(!server.root().join("old.duck-media-partial.mp4").exists());
+    assert!(!server
+        .root()
+        .join("movie.en.srt.duck-media-partial")
+        .exists());
+    assert!(server.root().join("nested.mkv").exists());
     Ok(())
 }
 
