@@ -58,8 +58,10 @@ cargo install --git https://github.com/vanduc1102/duck-media --locked --force
 ### With docker
 
 ```
-docker run -v `pwd`:/data -p 5000:5000 --rm vanduc1102/duck-media /data -A
+docker run -v `pwd`:/data -p 5000:5000 --rm vanduc1102/duck-media /data -A --allow-media
 ```
+
+The Docker image bundles static `ffmpeg`/`ffprobe` (amd64/arm64; the arm/v7 image has none — mount your own binary with `--ffmpeg-path`), so media features work out of the box in the container. The SQLite database and downloaded tools live under the data dir (`DUCK_MEDIA_DATA_DIR`, default `/data/.duck-media` in the image); keeping `/data` on a persistent volume preserves scan/job history across container recreation.
 
 Download the Linux binary from [Github Releases](https://github.com/vanduc1102/duck-media/releases), unzip and add duck-media to your $PATH.
 
