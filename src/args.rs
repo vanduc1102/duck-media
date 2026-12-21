@@ -352,6 +352,12 @@ pub fn build_cli() -> Command {
                 .help("Path to mkvmerge executable"),
         )
         .arg(
+            Arg::new("upgrade")
+                .long("upgrade")
+                .action(ArgAction::SetTrue)
+                .help("Upgrade the installed binary to the latest release, then exit"),
+        )
+        .arg(
             Arg::new("completions")
                 .long("completions")
                 .value_name("shell")
