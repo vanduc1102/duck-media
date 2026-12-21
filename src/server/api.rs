@@ -630,8 +630,10 @@ impl Server {
                             .respond_with(res, "Persistence is unavailable");
                         return Ok(());
                     };
-                    let path = query_param("path").unwrap_or_default();
-                    let scans = store.list_scans(&path);
+                    let scans = match query_param("path") {
+                        Some(path) if !path.is_empty() => store.list_scans(&path),
+                        _ => store.list_recent_scans(50),
+                    };
                     let payload = serde_json::json!({"scans": scans});
                     respond_json(res, StatusCode::OK, &payload, head_only)?;
                 }

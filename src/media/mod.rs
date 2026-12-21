@@ -27,7 +27,7 @@ pub fn is_media_file(path: &std::path::Path) -> bool {
 
 use crate::args::MediaArgs;
 use crate::store::Store;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, Semaphore};
 
@@ -165,4 +165,29 @@ impl MediaConfig {
             &self.tools_dir,
         )
     }
+}
+
+/// Remove orphaned conversion temp files left behind by a crash
+/// (`*.duck-media-partial` sidecars and `*.duck-media-partial.mp4` outputs).
+pub fn cleanup_stale_partials(root: &Path) -> usize {
+    if !root.is_dir() {
+        return 0;
+    }
+    let mut removed = 0;
+    for entry in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy();
+        if (name.ends_with(".duck-media-partial") || name.ends_with(".duck-media-partial.mp4"))
+            && std::fs::remove_file(entry.path()).is_ok()
+        {
+            removed += 1;
+        }
+    }
+    removed
 }

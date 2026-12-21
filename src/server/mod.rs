@@ -133,6 +133,7 @@ impl Server {
             let store = match Store::open(&args.media.db_path()) {
                 Ok(store) => {
                     store.prune(20);
+                    store.mark_interrupted_jobs();
                     Some(Arc::new(store))
                 }
                 Err(err) => {
@@ -144,6 +145,15 @@ impl Server {
         } else {
             None
         };
+        if media.is_some() && args.serve_path.is_dir() {
+            let removed = crate::media::cleanup_stale_partials(&args.serve_path);
+            if removed > 0 {
+                info!(
+                    "removed {removed} stale partial media file(s) from {}",
+                    args.serve_path.display()
+                );
+            }
+        }
         let html = match args.assets.as_ref() {
             Some(path) => Cow::Owned(std::fs::read_to_string(path.join("index.html"))?),
             None => Cow::Borrowed(INDEX_HTML),
