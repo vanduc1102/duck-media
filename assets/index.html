@@ -248,6 +248,10 @@
       <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
     </div>
     <div class="offcanvas-body">
+      <div id="mediaToolsBanner" class="alert alert-warning py-2 px-3 mb-3 small hidden" role="alert">
+        <div class="mb-2">Media tools (ffmpeg/ffprobe) are not installed, so compatibility checks and conversions are unavailable.</div>
+        <button type="button" class="btn btn-sm btn-warning" id="mediaToolsInstallBtn">Install media tools</button>
+      </div>
       <div id="taskList" class="d-flex flex-column gap-2"></div>
     </div>
   </div>
@@ -339,6 +343,61 @@
         <div class="modal-footer">
           <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal" id="cleanupCancelBtn">Cancel</button>
           <button type="button" class="btn btn-sm btn-danger" id="cleanupConfirmBtn" disabled>Clean up</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="mediaModal" tabindex="-1" aria-labelledby="mediaModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="mediaModalLabel">Media</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-secondary small" id="mediaDialogSources"></p>
+          <div id="mediaProfileRow" class="mb-3">
+            <label for="mediaProfileSelect" class="form-label">LG TV profile</label>
+            <select class="form-select" id="mediaProfileSelect"></select>
+          </div>
+          <div id="mediaReplaceRow" class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="mediaReplaceSource" checked>
+            <label class="form-check-label" for="mediaReplaceSource">Replace source file after successful conversion</label>
+          </div>
+          <div id="mediaSubtitleRow" class="hidden">
+            <label for="mediaLanguages" class="form-label">Subtitle languages (comma-separated)</label>
+            <div class="d-flex gap-2 mb-3">
+              <input type="text" class="form-control" id="mediaLanguages" value="vi,en">
+              <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="mediaSubtitleSearchBtn">Search</button>
+            </div>
+            <div id="mediaSubtitleResults" class="d-flex flex-column gap-2"></div>
+          </div>
+          <div class="small mt-2" id="mediaStatusText" role="status" aria-live="polite"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-sm btn-primary" id="mediaActionBtn">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="mediaReportModal" tabindex="-1" aria-labelledby="mediaReportLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="mediaReportLabel">Compatibility check</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-secondary small" id="mediaReportSummary"></p>
+          <div id="mediaReportBody" class="d-flex flex-column gap-2"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm btn-outline-secondary me-auto" id="mediaReportRecheckBtn">Re-check</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <button type="button" class="btn btn-sm btn-primary" id="mediaReportNormalizeAllBtn">Normalize all incompatible</button>
         </div>
       </div>
     </div>
