@@ -400,13 +400,20 @@ fn task_profile(task: &Task, config: &Arc<MediaConfig>) -> Profile {
 }
 
 fn subtitle_client(config: &Arc<MediaConfig>) -> Result<OpenSubtitlesClient> {
-    let api_key = config
-        .opensubtitles_api_key
-        .clone()
+    // User-saved settings (#30, #32) override config/env without a restart;
+    // the API key can be saved from the subtitle dialog as well.
+    let saved = config
+        .store
+        .as_ref()
+        .map(|store| store.opensubtitles_settings());
+    let api_key = saved
+        .as_ref()
+        .and_then(|s| s.api_key.clone())
+        .or_else(|| config.opensubtitles_api_key.clone())
         .filter(|k| !k.is_empty())
         .ok_or_else(|| {
             anyhow!(
-                "opensubtitles_not_configured: set --opensubtitles-api-key (create one at opensubtitles.com)"
+                "opensubtitles_not_configured: set --opensubtitles-api-key or save an API key in the subtitle dialog"
             )
         })?;
     let mut client = OpenSubtitlesClient::new(
@@ -414,9 +421,7 @@ fn subtitle_client(config: &Arc<MediaConfig>) -> Result<OpenSubtitlesClient> {
         config.opensubtitles_username.clone(),
         config.opensubtitles_password.clone(),
     )?;
-    // User-saved settings (#30) override config/env without a restart.
-    if let Some(store) = &config.store {
-        let saved = store.opensubtitles_settings();
+    if let Some(saved) = saved {
         client.apply_settings(saved.base_url, saved.username, saved.password);
     }
     Ok(client)

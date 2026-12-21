@@ -396,17 +396,19 @@ impl Store {
                 .unwrap_or_else(|| crate::media::subtitles::DEFAULT_BASE_URL.to_string()),
             username: self.get_setting(KEY_OS_USERNAME).filter(|v| !v.is_empty()),
             password: self.get_setting(KEY_OS_PASSWORD).filter(|v| !v.is_empty()),
+            api_key: self.get_setting(KEY_OS_API_KEY).filter(|v| !v.is_empty()),
         }
     }
 
     /// Save settings from the subtitle dialog. `Some("")` for base_url
-    /// resets to the default; `Some("")`/None for password keeps the
-    /// existing saved password; empty username clears it.
+    /// resets to the default; `Some("")`/None for password and api_key
+    /// keeps the existing saved value; empty username clears it.
     pub fn save_opensubtitles_settings(
         &self,
         base_url: Option<&str>,
         username: Option<&str>,
         password: Option<&str>,
+        api_key: Option<&str>,
     ) {
         if let Some(v) = base_url {
             self.set_setting(KEY_OS_BASE_URL, Some(v.trim().trim_end_matches('/')));
@@ -419,19 +421,26 @@ impl Store {
                 self.set_setting(KEY_OS_PASSWORD, Some(v));
             }
         }
+        if let Some(v) = api_key {
+            if !v.is_empty() {
+                self.set_setting(KEY_OS_API_KEY, Some(v.trim()));
+            }
+        }
     }
 }
 
 const KEY_OS_BASE_URL: &str = "opensubtitles_base_url";
 const KEY_OS_USERNAME: &str = "opensubtitles_username";
 const KEY_OS_PASSWORD: &str = "opensubtitles_password";
+const KEY_OS_API_KEY: &str = "opensubtitles_api_key";
 
-/// OpenSubtitles connection settings as saved by the user (#30).
+/// OpenSubtitles connection settings as saved by the user (#30, #32).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OpensubtitlesSettings {
     pub base_url: String,
     pub username: Option<String>,
     pub password: Option<String>,
+    pub api_key: Option<String>,
 }
 
 #[cfg(test)]
@@ -514,25 +523,46 @@ mod tests {
         assert_eq!(initial.base_url, crate::media::subtitles::DEFAULT_BASE_URL);
         assert_eq!(initial.username, None);
         assert_eq!(initial.password, None);
+        assert_eq!(initial.api_key, None);
 
         store.save_opensubtitles_settings(
             Some("http://127.0.0.1:9999/api/v1/"),
             Some("alice"),
             Some("secret1"),
+            Some("k"),
         );
         let saved = store.opensubtitles_settings();
         assert_eq!(saved.base_url, "http://127.0.0.1:9999/api/v1");
         assert_eq!(saved.username.as_deref(), Some("alice"));
         assert_eq!(saved.password.as_deref(), Some("secret1"));
+        assert_eq!(saved.api_key.as_deref(), Some("k"));
 
-        // Blank password keeps the saved one; empty username clears it.
-        store.save_opensubtitles_settings(None, Some(""), Some(""));
+        // Blank password/api key keeps the saved ones; empty username clears it.
+        store.save_opensubtitles_settings(None, Some(""), Some(""), None);
         let kept = store.opensubtitles_settings();
         assert_eq!(kept.password.as_deref(), Some("secret1"));
         assert_eq!(kept.username, None);
+        assert_eq!(kept.api_key.as_deref(), Some("k"));
+
+        // API key round-trip, kept on blank, overridden on new value.
+        store.save_opensubtitles_settings(None, None, None, Some("key1"));
+        assert_eq!(
+            store.opensubtitles_settings().api_key.as_deref(),
+            Some("key1")
+        );
+        store.save_opensubtitles_settings(None, None, None, Some(""));
+        assert_eq!(
+            store.opensubtitles_settings().api_key.as_deref(),
+            Some("key1")
+        );
+        store.save_opensubtitles_settings(None, None, None, Some("key2"));
+        assert_eq!(
+            store.opensubtitles_settings().api_key.as_deref(),
+            Some("key2")
+        );
 
         // Empty base_url resets to the default.
-        store.save_opensubtitles_settings(Some(""), None, None);
+        store.save_opensubtitles_settings(Some(""), None, None, None);
         assert_eq!(
             store.opensubtitles_settings().base_url,
             crate::media::subtitles::DEFAULT_BASE_URL
