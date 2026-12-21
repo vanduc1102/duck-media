@@ -227,10 +227,11 @@ impl Server {
                 }
             }
         }
-        if input.action != TaskAction::Info
-            && input.action != TaskAction::CompatScan
-            && !self.args.allow_upload
-        {
+        let media_read_only = matches!(
+            input.action,
+            TaskAction::CompatScan | TaskAction::SubtitleSearch
+        );
+        if !media_read_only && input.action != TaskAction::Info && !self.args.allow_upload {
             DuckMediaErrorCode::UploadDisabled.respond(res);
             return Ok(());
         }
@@ -251,7 +252,13 @@ impl Server {
                 }
             }
         };
-        let dest_rel = if matches!(input.action, TaskAction::Info | TaskAction::CompatScan) {
+        let dest_rel = if matches!(
+            input.action,
+            TaskAction::Info
+                | TaskAction::CompatScan
+                | TaskAction::SubtitleSearch
+                | TaskAction::SubtitleDownload
+        ) {
             // Info/scan tasks have no destination; report the source as both.
             source_rel.clone()
         } else if matches!(input.action, TaskAction::Normalize | TaskAction::Convert)
@@ -298,7 +305,14 @@ impl Server {
             DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         }
-        if matches!(input.action, TaskAction::Normalize | TaskAction::Convert) && !meta.is_file() {
+        if matches!(
+            input.action,
+            TaskAction::Normalize
+                | TaskAction::Convert
+                | TaskAction::SubtitleSearch
+                | TaskAction::SubtitleDownload
+        ) && !meta.is_file()
+        {
             DuckMediaErrorCode::InvalidMedia
                 .respond_with(res, "Invalid Media Request: source must be a media file");
             return Ok(());
@@ -316,13 +330,19 @@ impl Server {
                 return Ok(());
             }
         }
+        if input.action == TaskAction::SubtitleDownload && input.file_id.is_none() {
+            DuckMediaErrorCode::InvalidMedia
+                .respond_with(res, "Invalid Media Request: file_id is required");
+            return Ok(());
+        }
         let source_method = match input.action {
             TaskAction::Move => Method::DELETE,
             TaskAction::Info
             | TaskAction::CompatScan
             | TaskAction::Normalize
-            | TaskAction::Convert => Method::GET,
-            TaskAction::Copy => Method::PUT,
+            | TaskAction::Convert
+            | TaskAction::SubtitleSearch => Method::GET,
+            TaskAction::Copy | TaskAction::SubtitleDownload => Method::PUT,
         };
         let Some(source_access) = self
             .args
@@ -345,7 +365,10 @@ impl Server {
             DuckMediaErrorCode::ReadonlyDescendant.respond(res);
             return Ok(());
         }
-        if !matches!(input.action, TaskAction::Info | TaskAction::CompatScan) {
+        if !matches!(
+            input.action,
+            TaskAction::Info | TaskAction::CompatScan | TaskAction::SubtitleSearch
+        ) {
             let Some(dest_access) = self
                 .args
                 .auth
@@ -403,6 +426,28 @@ impl Server {
             DuckMediaErrorCode::DeleteDisabled.respond(res);
             return Ok(());
         }
+        let languages: Vec<String> = input
+            .languages
+            .as_deref()
+            .map(|raw| {
+                raw.split(',')
+                    .map(|l| l.trim().to_lowercase())
+                    .filter(|l| !l.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let languages = if languages.is_empty() {
+            self.media
+                .as_ref()
+                .map(|m| m.subtitle_languages.clone())
+                .unwrap_or_default()
+        } else {
+            languages
+        };
+        let subtitle_language = input
+            .language
+            .clone()
+            .or_else(|| languages.first().cloned());
         let spec = TaskSpec {
             action: input.action,
             source: format!("/{source_rel}"),
@@ -415,6 +460,9 @@ impl Server {
             serve_root: self.args.serve_path.clone(),
             media: self.media.clone(),
             profile: input.profile.clone(),
+            languages,
+            subtitle_file_id: input.file_id,
+            subtitle_language,
             replace_source,
         };
         let Some(task) = self.tasks.create(spec) else {

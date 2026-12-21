@@ -1,0 +1,331 @@
+//! OpenSubtitles.com API v1 client: hash/name search + download.
+
+use anyhow::{anyhow, bail, Context, Result};
+use std::io::Read;
+use std::path::Path;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+use super::SubtitleCandidate;
+
+pub const DEFAULT_BASE_URL: &str = "https://api.opensubtitles.com/api/v1";
+
+pub struct OpenSubtitlesClient {
+    pub base_url: String,
+    api_key: String,
+    username: Option<String>,
+    password: Option<String>,
+    http: reqwest::Client,
+}
+
+impl OpenSubtitlesClient {
+    pub fn new(
+        api_key: String,
+        username: Option<String>,
+        password: Option<String>,
+    ) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .user_agent(concat!("duck-media/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .context("failed to create HTTP client")?;
+        Ok(Self {
+            base_url: DEFAULT_BASE_URL.to_string(),
+            api_key,
+            username,
+            password,
+            http,
+        })
+    }
+
+    async fn login(&self) -> Result<Option<String>> {
+        let (Some(user), Some(pass)) = (&self.username, &self.password) else {
+            return Ok(None);
+        };
+        let resp = self
+            .http
+            .post(format!("{}/login", self.base_url))
+            .header("Api-Key", &self.api_key)
+            .json(&serde_json::json!({"username": user, "password": pass}))
+            .send()
+            .await
+            .context("OpenSubtitles login request failed")?;
+        let status = resp.status();
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .context("OpenSubtitles login returned invalid JSON")?;
+        if !status.is_success() {
+            bail!(
+                "OpenSubtitles login failed ({status}): {}",
+                api_message(&body)
+            );
+        }
+        Ok(body
+            .get("token")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()))
+    }
+
+    pub async fn search(
+        &self,
+        moviehash: Option<&str>,
+        moviebytesize: Option<u64>,
+        languages: &[String],
+        query: Option<&str>,
+    ) -> Result<Vec<SubtitleCandidate>> {
+        let mut params: Vec<(String, String)> = Vec::new();
+        if let Some(hash) = moviehash {
+            params.push(("moviehash".into(), hash.to_string()));
+        }
+        if let Some(size) = moviebytesize {
+            params.push(("moviebytesize".into(), size.to_string()));
+        }
+        if let Some(q) = query {
+            params.push(("query".into(), q.to_string()));
+        }
+        if !languages.is_empty() {
+            params.push(("languages".into(), languages.join(",")));
+        }
+        let query_string = params
+            .iter()
+            .map(|(k, v)| format!("{}={}", urlencoding::encode(k), urlencoding::encode(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let url = if query_string.is_empty() {
+            format!("{}/subtitles", self.base_url)
+        } else {
+            format!("{}/subtitles?{query_string}", self.base_url)
+        };
+        let resp = self
+            .http
+            .get(&url)
+            .header("Api-Key", &self.api_key)
+            .send()
+            .await
+            .context("OpenSubtitles search request failed")?;
+        let status = resp.status();
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .context("OpenSubtitles search returned invalid JSON")?;
+        if !status.is_success() {
+            bail!(
+                "OpenSubtitles search failed ({status}): {}",
+                api_message(&body)
+            );
+        }
+        Ok(parse_candidates(&body))
+    }
+
+    /// Download a subtitle by file id; returns the extracted subtitle bytes.
+    pub async fn download(&self, file_id: u64) -> Result<Vec<u8>> {
+        let token = self.login().await?;
+        let mut req = self
+            .http
+            .post(format!("{}/download", self.base_url))
+            .header("Api-Key", &self.api_key)
+            .json(&serde_json::json!({"file_id": file_id}));
+        if let Some(token) = &token {
+            req = req.header("Authorization", format!("Bearer {token}"));
+        }
+        let resp = req
+            .send()
+            .await
+            .context("OpenSubtitles download request failed")?;
+        let status = resp.status();
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .context("OpenSubtitles download returned invalid JSON")?;
+        if !status.is_success() {
+            bail!(
+                "OpenSubtitles download failed ({status}): {}",
+                api_message(&body)
+            );
+        }
+        let link = body
+            .get("link")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| anyhow!("OpenSubtitles download response has no link"))?
+            .to_string();
+        let bytes = self
+            .http
+            .get(&link)
+            .send()
+            .await
+            .context("subtitle file download failed")?
+            .error_for_status()
+            .context("subtitle file download returned an error status")?
+            .bytes()
+            .await
+            .context("failed to read subtitle file")?;
+        extract_subtitle(&bytes)
+            .with_context(|| "downloaded subtitle archive contained no subtitle file")
+    }
+}
+
+fn api_message(body: &serde_json::Value) -> String {
+    body.get("message")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown error")
+        .to_string()
+}
+
+pub fn parse_candidates(body: &serde_json::Value) -> Vec<SubtitleCandidate> {
+    let mut out = Vec::new();
+    let Some(data) = body.get("data").and_then(|d| d.as_array()) else {
+        return out;
+    };
+    for item in data {
+        let attrs = item.get("attributes").unwrap_or(item);
+        let file = attrs
+            .get("files")
+            .and_then(|f| f.as_array())
+            .and_then(|files| files.first());
+        let Some(file_id) = file.and_then(|f| f.get("file_id")).and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        let file_name = file
+            .and_then(|f| f.get("file_name"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let format = file_name.rsplit('.').next().unwrap_or("srt").to_string();
+        out.push(SubtitleCandidate {
+            id: file_id,
+            language: attrs
+                .get("language")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            release: attrs
+                .get("release")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            downloads: attrs
+                .get("download_count")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0),
+            hearing_impaired: attrs
+                .get("hearing_impaired")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            format,
+        });
+    }
+    out
+}
+
+fn extract_subtitle(bytes: &[u8]) -> Result<Vec<u8>> {
+    if bytes.len() >= 2 && &bytes[..2] == b"PK" {
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(bytes)).context("invalid subtitle zip")?;
+        let mut fallback: Option<Vec<u8>> = None;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).context("invalid zip entry")?;
+            let name = entry.name().unwrap_or_default().to_lowercase();
+            if !entry.is_file() {
+                continue;
+            }
+            let mut buf = Vec::new();
+            entry
+                .read_to_end(&mut buf)
+                .context("failed to read zip entry")?;
+            if name.ends_with(".srt") {
+                return Ok(buf);
+            }
+            if fallback.is_none()
+                && (name.ends_with(".ass")
+                    || name.ends_with(".ssa")
+                    || name.ends_with(".sub")
+                    || name.ends_with(".vtt"))
+            {
+                fallback = Some(buf);
+            }
+        }
+        return fallback.ok_or_else(|| anyhow!("no subtitle entry in zip"));
+    }
+    Ok(bytes.to_vec())
+}
+
+/// OpenSubtitles file hash: file size plus the little-endian u64 word sums
+/// of the first and last 64 KiB blocks (wrapping arithmetic), hex-encoded.
+pub async fn opensubtitles_hash(path: &Path) -> Result<String> {
+    let size = tokio::fs::metadata(path)
+        .await
+        .with_context(|| format!("failed to stat {}", path.display()))?
+        .len();
+    let mut file = tokio::fs::File::open(path).await?;
+    let block = 65536u64;
+    async fn read_block(
+        file: &mut tokio::fs::File,
+        offset: u64,
+        block: usize,
+    ) -> std::io::Result<Vec<u8>> {
+        let mut buf = vec![0u8; block];
+        file.seek(std::io::SeekFrom::Start(offset)).await?;
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            let n = file.read(&mut buf[filled..]).await?;
+            if n == 0 {
+                break;
+            }
+            filled += n;
+        }
+        buf.truncate(filled);
+        Ok(buf)
+    }
+    let first = read_block(&mut file, 0, block as usize).await?;
+    let last_offset = size.saturating_sub(block);
+    let last = read_block(&mut file, last_offset, block as usize).await?;
+    let mut hash = size;
+    for chunk in first.chunks(8).chain(last.chunks(8)) {
+        let mut word = [0u8; 8];
+        word[..chunk.len()].copy_from_slice(chunk);
+        hash = hash.wrapping_add(u64::from_le_bytes(word));
+    }
+    Ok(format!("{hash:016x}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_candidates_fixture() {
+        let body: serde_json::Value = serde_json::json!({
+            "data": [{
+                "id": "123",
+                "attributes": {
+                    "language": "vi",
+                    "release": "Movie.2024.1080p",
+                    "download_count": 42,
+                    "hearing_impaired": true,
+                    "files": [{"file_id": 777, "file_name": "movie.vi.srt"}]
+                }
+            }, {
+                "attributes": {"language": "en", "files": []}
+            }]
+        });
+        let got = parse_candidates(&body);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].id, 777);
+        assert_eq!(got[0].language, "vi");
+        assert_eq!(got[0].downloads, 42);
+        assert!(got[0].hearing_impaired);
+        assert_eq!(got[0].format, "srt");
+    }
+
+    #[tokio::test]
+    async fn hash_of_zero_padded_block() {
+        // 128 KiB of zeroes except first byte = 1: hash = size + 1.
+        let dir = assert_fs::TempDir::new().unwrap();
+        let path = dir.path().join("m.mkv");
+        let mut data = vec![0u8; 131072];
+        data[0] = 1;
+        std::fs::write(&path, &data).unwrap();
+        let hash = opensubtitles_hash(&path).await.unwrap();
+        assert_eq!(hash, format!("{:016x}", 131072u64 + 1));
+    }
+}

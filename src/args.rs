@@ -267,6 +267,38 @@ pub fn build_cli() -> Command {
                 .help("ffmpeg jobs running at once [default: 1]"),
         )
         .arg(
+            Arg::new("subtitle-languages")
+                .env("DUCK_MEDIA_SUBTITLE_LANGUAGES")
+                .hide_env(true)
+                .long("subtitle-languages")
+                .value_name("langs")
+                .help("Default subtitle languages, comma-separated [default: vi,en]"),
+        )
+        .arg(
+            Arg::new("opensubtitles-api-key")
+                .env("DUCK_MEDIA_OPENSUBTITLES_API_KEY")
+                .hide_env(true)
+                .long("opensubtitles-api-key")
+                .value_name("key")
+                .help("OpenSubtitles.com API key"),
+        )
+        .arg(
+            Arg::new("opensubtitles-username")
+                .env("DUCK_MEDIA_OPENSUBTITLES_USERNAME")
+                .hide_env(true)
+                .long("opensubtitles-username")
+                .value_name("user")
+                .help("OpenSubtitles.com username (for subtitle downloads)"),
+        )
+        .arg(
+            Arg::new("opensubtitles-password")
+                .env("DUCK_MEDIA_OPENSUBTITLES_PASSWORD")
+                .hide_env(true)
+                .long("opensubtitles-password")
+                .value_name("pass")
+                .help("OpenSubtitles.com password (for subtitle downloads)"),
+        )
+        .arg(
             Arg::new("data-dir")
                 .env("DUCK_MEDIA_DATA_DIR")
                 .hide_env(true)
@@ -424,6 +456,11 @@ pub struct MediaArgs {
     pub mkvmerge_path: Option<PathBuf>,
     #[default(default_install_tools())]
     pub install_missing_tools: bool,
+    #[default(default_subtitle_languages())]
+    pub subtitle_languages: String,
+    pub opensubtitles_api_key: Option<String>,
+    pub opensubtitles_username: Option<String>,
+    pub opensubtitles_password: Option<String>,
 }
 
 fn default_install_tools() -> bool {
@@ -440,6 +477,10 @@ fn default_media_crf() -> u32 {
 
 fn default_media_concurrency() -> usize {
     1
+}
+
+fn default_subtitle_languages() -> String {
+    "vi,en".to_string()
 }
 
 impl MediaArgs {
@@ -471,6 +512,22 @@ impl MediaArgs {
 
     pub fn db_path(&self) -> PathBuf {
         self.data_dir_path().join("duck-media.db")
+    }
+
+    /// Parsed subtitle languages (trimmed, lower-cased, de-duplicated).
+    pub fn languages(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for lang in self.subtitle_languages.split(',') {
+            let lang = lang.trim().to_lowercase();
+            if !lang.is_empty() && !out.contains(&lang) {
+                out.push(lang);
+            }
+        }
+        if out.is_empty() {
+            out.push("vi".to_string());
+            out.push("en".to_string());
+        }
+        out
     }
 }
 
@@ -580,6 +637,18 @@ impl Args {
         }
         if args.media.media_concurrency == 0 {
             args.media.media_concurrency = 1;
+        }
+        if let Some(v) = matches.get_one::<String>("subtitle-languages") {
+            args.media.subtitle_languages.clone_from(v);
+        }
+        if let Some(v) = matches.get_one::<String>("opensubtitles-api-key") {
+            args.media.opensubtitles_api_key = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<String>("opensubtitles-username") {
+            args.media.opensubtitles_username = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<String>("opensubtitles-password") {
+            args.media.opensubtitles_password = Some(v.clone());
         }
         if let Some(v) = matches.get_one::<PathBuf>("data-dir") {
             args.media.data_dir = Some(v.clone());

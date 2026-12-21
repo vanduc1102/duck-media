@@ -78,6 +78,7 @@ reqwest = { version = "0.13", features = [
     "json",
 ], default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [features]
 default = ["tls"]

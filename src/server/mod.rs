@@ -102,6 +102,12 @@ struct TaskRequest {
     profile: Option<String>,
     #[serde(default)]
     replace_source: Option<bool>,
+    #[serde(default)]
+    languages: Option<String>,
+    #[serde(default)]
+    file_id: Option<u64>,
+    #[serde(default)]
+    language: Option<String>,
 }
 
 impl Server {
