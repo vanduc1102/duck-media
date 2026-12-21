@@ -6,6 +6,7 @@ use super::{Task, TaskAction, TaskManager};
 use crate::media::convert;
 use crate::media::probe::{probe_file, MediaInfo};
 use crate::media::profiles::{evaluate, Profile};
+use crate::media::subtitles::{opensubtitles_hash, OpenSubtitlesClient};
 use crate::media::{is_media_file, CompatEntry, MediaConfig, MediaSnapshot, ProbeSummary, Reason};
 use anyhow::{anyhow, Context, Result};
 use hyper::Method;
@@ -18,6 +19,8 @@ impl TaskManager {
         match task.action {
             TaskAction::CompatScan => self.run_compat_scan(task).await,
             TaskAction::Normalize | TaskAction::Convert => self.run_convert(task).await,
+            TaskAction::SubtitleSearch => self.run_subtitle_search(task).await,
+            TaskAction::SubtitleDownload => self.run_subtitle_download(task).await,
             _ => unreachable!("run_media called for non-media action"),
         }
     }
@@ -285,6 +288,105 @@ impl TaskManager {
         task.add_files(1);
         Ok(())
     }
+    async fn run_subtitle_search(&self, task: &Task) -> Result<()> {
+        let config = media_config(task)?;
+        task.set_running(Some("opensubtitles"));
+        let client = subtitle_client(&config)?;
+        let src = task.source_abs.clone();
+        let size = tokio::fs::metadata(&src).await.map(|m| m.len()).ok();
+        let hash = opensubtitles_hash(&src).await.ok();
+        let languages = if task.languages.is_empty() {
+            config.subtitle_languages.clone()
+        } else {
+            task.languages.clone()
+        };
+        let mut candidates = Vec::new();
+        if let (Some(hash), Some(size)) = (&hash, size) {
+            candidates = client
+                .search(Some(hash), Some(size), &languages, None)
+                .await?;
+        }
+        if candidates.is_empty() {
+            let stem = src
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+                .replace(['.', '_'], " ");
+            let query = stem.trim().to_string();
+            if !query.is_empty() {
+                candidates = client.search(None, None, &languages, Some(&query)).await?;
+            }
+        }
+        task.set_media(MediaSnapshot {
+            subtitle_candidates: candidates,
+            scanned: 1,
+            ..MediaSnapshot::default()
+        });
+        Ok(())
+    }
+
+    async fn run_subtitle_download(&self, task: &Task) -> Result<()> {
+        let config = media_config(task)?;
+        let src = task.source_abs.clone();
+        let file_id = task
+            .subtitle_file_id
+            .ok_or_else(|| anyhow!("file_id is required"))?;
+        let language = task
+            .subtitle_language
+            .clone()
+            .filter(|l| !l.is_empty())
+            .or_else(|| task.languages.first().cloned())
+            .unwrap_or_else(|| "en".to_string());
+        task.set_running(Some("opensubtitles"));
+
+        let job_id = start_job(task, &config, None, Some(&language));
+        let result: Result<()> = async {
+            let stem = src
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "subtitle".to_string());
+            let dir = src.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let final_path = dir.join(format!("{stem}.{language}.srt"));
+            if final_path.exists() && task.conflict == super::ConflictPolicy::Skip {
+                task.set_media(MediaSnapshot {
+                    warnings: vec!["subtitle sidecar already exists".into()],
+                    skipped: 1,
+                    ..MediaSnapshot::default()
+                });
+                task.add_skipped(1, 0);
+                return Ok(());
+            }
+            let client = subtitle_client(&config)?;
+            let bytes = client.download(file_id).await?;
+            let temp = convert::partial_sidecar_path(&final_path);
+            tokio::fs::write(&temp, &bytes)
+                .await
+                .context("failed to write subtitle file")?;
+            tokio::fs::rename(&temp, &final_path)
+                .await
+                .context("failed to move subtitle into place")?;
+            task.set_media(MediaSnapshot {
+                output: Some(task.source.clone()),
+                sidecars: vec![format!(
+                    "/{}",
+                    relative_slash(&task.serve_root, &final_path)
+                )],
+                scanned: 1,
+                ..MediaSnapshot::default()
+            });
+            task.add_files(1);
+            Ok(())
+        }
+        .await;
+        match &result {
+            Ok(()) => finish_job(task, &config, job_id, "completed", None),
+            Err(err) if task.is_canceled() => {
+                finish_job(task, &config, job_id, "canceled", Some(&err.to_string()))
+            }
+            Err(err) => finish_job(task, &config, job_id, "failed", Some(&err.to_string())),
+        }
+        result
+    }
 }
 
 fn media_config(task: &Task) -> Result<Arc<MediaConfig>> {
@@ -295,6 +397,23 @@ fn media_config(task: &Task) -> Result<Arc<MediaConfig>> {
 
 fn task_profile(task: &Task, config: &Arc<MediaConfig>) -> Profile {
     config.profiles.resolve(task.profile.as_deref()).clone()
+}
+
+fn subtitle_client(config: &Arc<MediaConfig>) -> Result<OpenSubtitlesClient> {
+    let api_key = config
+        .opensubtitles_api_key
+        .clone()
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| {
+            anyhow!(
+                "opensubtitles_not_configured: set --opensubtitles-api-key (create one at opensubtitles.com)"
+            )
+        })?;
+    OpenSubtitlesClient::new(
+        api_key,
+        config.opensubtitles_username.clone(),
+        config.opensubtitles_password.clone(),
+    )
 }
 
 fn display_path(task: &Task, path: &Path) -> String {

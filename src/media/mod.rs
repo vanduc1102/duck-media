@@ -5,6 +5,7 @@
 pub mod convert;
 pub mod probe;
 pub mod profiles;
+pub mod subtitles;
 pub mod tools;
 
 use serde::Serialize;
@@ -123,6 +124,10 @@ pub struct MediaConfig {
     pub crf: u32,
     /// Guards concurrent ffmpeg transcodes (`--media-concurrency`).
     pub transcode_sem: Arc<Semaphore>,
+    pub subtitle_languages: Vec<String>,
+    pub opensubtitles_api_key: Option<String>,
+    pub opensubtitles_username: Option<String>,
+    pub opensubtitles_password: Option<String>,
 }
 
 impl MediaConfig {
@@ -139,6 +144,10 @@ impl MediaConfig {
             store,
             crf: media.media_crf,
             transcode_sem: Arc::new(Semaphore::new(media.media_concurrency.max(1))),
+            subtitle_languages: media.languages(),
+            opensubtitles_api_key: media.opensubtitles_api_key.clone(),
+            opensubtitles_username: media.opensubtitles_username.clone(),
+            opensubtitles_password: media.opensubtitles_password.clone(),
         }))
     }
 

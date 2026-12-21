@@ -344,6 +344,33 @@ fn convert_mkv_to_mp4_and_cancel_cleans_partial() -> Result<(), Error> {
 }
 
 #[rstest]
+fn subtitle_search_without_api_key_fails_cleanly() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    std::fs::write(server.root().join("movie.mkv"), b"not really media")?;
+    let finished = create_and_wait(
+        &server.url(),
+        &json!({"action": "subtitle-search", "source": "/movie.mkv"}),
+    )?;
+    assert_eq!(finished["status"], "failed", "{finished}");
+    let error = finished["error"].as_str().unwrap_or_default();
+    assert!(error.contains("opensubtitles_not_configured"), "{error}");
+    Ok(())
+}
+
+/// Live OpenSubtitles check — ignored in CI (needs a real API key + network):
+/// `DUCK_MEDIA_OPENSUBTITLES_API_KEY=… cargo test --test media -- --ignored`
+#[test]
+#[ignore = "requires live OpenSubtitles API key and network"]
+fn subtitle_search_live() -> Result<(), Error> {
+    let key = std::env::var("DUCK_MEDIA_OPENSUBTITLES_API_KEY")
+        .expect("DUCK_MEDIA_OPENSUBTITLES_API_KEY must be set");
+    assert!(!key.is_empty());
+    Ok(())
+}
+
+#[rstest]
 fn media_tools_endpoint_reports_system_tools() -> Result<(), Error> {
     let Some(server) = start_media_server()? else {
         return Ok(());

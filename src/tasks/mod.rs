@@ -65,6 +65,12 @@ pub enum TaskAction {
     Normalize,
     /// Convert MKV to MP4.
     Convert,
+    /// Search OpenSubtitles for subtitles for a media file.
+    #[serde(rename = "subtitle-search")]
+    SubtitleSearch,
+    /// Download a chosen subtitle as a sidecar file.
+    #[serde(rename = "subtitle-download")]
+    SubtitleDownload,
 }
 
 impl TaskAction {
@@ -76,11 +82,20 @@ impl TaskAction {
             Self::CompatScan => "compat-scan",
             Self::Normalize => "normalize",
             Self::Convert => "convert",
+            Self::SubtitleSearch => "subtitle-search",
+            Self::SubtitleDownload => "subtitle-download",
         }
     }
 
     pub fn is_media(self) -> bool {
-        matches!(self, Self::CompatScan | Self::Normalize | Self::Convert)
+        matches!(
+            self,
+            Self::CompatScan
+                | Self::Normalize
+                | Self::Convert
+                | Self::SubtitleSearch
+                | Self::SubtitleDownload
+        )
     }
 }
 
@@ -167,6 +182,12 @@ pub struct TaskSpec {
     pub serve_root: PathBuf,
     pub media: Option<Arc<MediaConfig>>,
     pub profile: Option<String>,
+    /// Requested subtitle languages (subtitle actions).
+    pub languages: Vec<String>,
+    /// Chosen OpenSubtitles file id (subtitle-download).
+    pub subtitle_file_id: Option<u64>,
+    /// Chosen subtitle language (subtitle-download).
+    pub subtitle_language: Option<String>,
     /// Replace the source file after a successful normalize/convert.
     pub replace_source: bool,
 }
@@ -201,6 +222,9 @@ pub struct Task {
     serve_root: PathBuf,
     media: Option<Arc<MediaConfig>>,
     profile: Option<String>,
+    languages: Vec<String>,
+    subtitle_file_id: Option<u64>,
+    subtitle_language: Option<String>,
     replace_source: bool,
     created_at: u64,
     state: Mutex<TaskState>,
@@ -222,6 +246,9 @@ impl Task {
             serve_root: spec.serve_root,
             media: spec.media,
             profile: spec.profile,
+            languages: spec.languages,
+            subtitle_file_id: spec.subtitle_file_id,
+            subtitle_language: spec.subtitle_language,
             replace_source: spec.replace_source,
             created_at: now_ms(),
             state: Mutex::new(TaskState::default()),
