@@ -61,6 +61,8 @@ const INDEX_JS: &str = include_str!("../assets/index.js");
 const BOOTSTRAP_CSS: &str = include_str!("../assets/bootstrap.min.css");
 const BOOTSTRAP_JS: &str = include_str!("../assets/bootstrap.bundle.min.js");
 const FAVICON_ICO: &[u8] = include_bytes!("../assets/favicon.ico");
+const FAVICON_SVG: &[u8] = include_bytes!("../assets/favicon.svg");
+const APPLE_TOUCH_ICON: &[u8] = include_bytes!("../assets/apple-touch-icon.png");
 const INDEX_NAME: &str = "index.html";
 const BUF_SIZE: usize = 65536;
 const EDITABLE_TEXT_MAX_SIZE: u64 = 4194304; // 4M
@@ -1550,6 +1552,24 @@ impl Server {
                             .typed_insert(ContentLength(FAVICON_ICO.len() as u64));
                         if !head_only {
                             *res.body_mut() = body_full(FAVICON_ICO);
+                        }
+                    }
+                    "favicon.svg" => {
+                        res.headers_mut()
+                            .insert("content-type", HeaderValue::from_static("image/svg+xml"));
+                        res.headers_mut()
+                            .typed_insert(ContentLength(FAVICON_SVG.len() as u64));
+                        if !head_only {
+                            *res.body_mut() = body_full(FAVICON_SVG);
+                        }
+                    }
+                    "apple-touch-icon.png" => {
+                        res.headers_mut()
+                            .insert("content-type", HeaderValue::from_static("image/png"));
+                        res.headers_mut()
+                            .typed_insert(ContentLength(APPLE_TOUCH_ICON.len() as u64));
+                        if !head_only {
+                            *res.body_mut() = body_full(APPLE_TOUCH_ICON);
                         }
                     }
                     _ => {

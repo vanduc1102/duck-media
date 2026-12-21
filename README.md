@@ -4,7 +4,7 @@
 [![Crates](https://img.shields.io/crates/v/duck-media.svg)](https://crates.io/crates/duck-media)
 [![Docker Pulls](https://img.shields.io/docker/pulls/vanduc1102/duck-media)](https://hub.docker.com/r/vanduc1102/duck-media)
 
-duck-media is a distinctive utility file server that supports static serving, uploading, searching, accessing control, webdav...
+duck-media is a Linux media server manager for your library and TV. It supports static serving, uploading, searching, accessing control, webdav...
 
 ## Screenshots
 
