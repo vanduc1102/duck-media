@@ -432,7 +432,7 @@ fn start_job(
 ) -> Option<i64> {
     config.store.as_ref().and_then(|store| {
         store.start_job(
-            &task.action.action_name(),
+            task.action.action_name(),
             task.source.trim_start_matches('/'),
             Some(task.destination.trim_start_matches('/')),
             profile,
