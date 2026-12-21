@@ -47,7 +47,8 @@ pollable, and cancellable. Media snapshots carry an extra optional
   probe cache, scan history, and media job history. Generated/history
   data only — no users, and no secrets other than the OpenSubtitles
   password the user explicitly saves from the subtitle dialog (#30;
-  write-only via the settings API). If the DB cannot be opened the
+  write-only via the settings API). DB files are chmod 0600 and the
+  data dir 0700 on unix (#35). If the DB cannot be opened the
   server warns and continues in-memory.
 
 ## Assets / UI

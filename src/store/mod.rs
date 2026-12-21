@@ -10,7 +10,7 @@
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -38,9 +38,13 @@ pub fn now_ms() -> i64 {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let created = !parent.exists();
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create data dir {}", parent.display()))?;
+            if created {
+                restrict_dir_permissions(parent)?;
+            }
         }
         let conn = Connection::open(path)
             .with_context(|| format!("failed to open database {}", path.display()))?;
@@ -104,9 +108,11 @@ impl Store {
             conn.execute_batch(SETTINGS_TABLE_SQL)?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
-        Ok(Self {
+        let store = Self {
             conn: Mutex::new(conn),
-        })
+        };
+        restrict_db_permissions(path)?;
+        Ok(store)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -470,6 +476,44 @@ impl Store {
     }
 }
 
+/// The DB stores user-saved OpenSubtitles secrets, so keep it (and its
+/// WAL/SHM siblings) owner-only.
+fn restrict_db_permissions(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut candidates = vec![path.to_path_buf()];
+        for suffix in ["-wal", "-shm"] {
+            let mut sibling = path.as_os_str().to_os_string();
+            sibling.push(suffix);
+            candidates.push(PathBuf::from(sibling));
+        }
+        for candidate in candidates {
+            if candidate.exists() {
+                std::fs::set_permissions(&candidate, std::fs::Permissions::from_mode(0o600))
+                    .with_context(|| {
+                        format!("failed to restrict permissions on {}", candidate.display())
+                    })?;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+fn restrict_dir_permissions(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("failed to restrict permissions on {}", dir.display()))?;
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
 const KEY_OS_BASE_URL: &str = "opensubtitles_base_url";
 const KEY_OS_USERNAME: &str = "opensubtitles_username";
 const KEY_OS_PASSWORD: &str = "opensubtitles_password";
@@ -647,6 +691,38 @@ mod tests {
         assert_eq!(recent.len(), 2);
         assert_eq!(recent[0]["root"], "/b");
         assert_eq!(recent[1]["root"], "/a");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn database_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = assert_fs::TempDir::new().unwrap();
+        let data_dir = dir.path().join("data");
+        let db = data_dir.join("duck-media.db");
+        let store = Store::open(&db).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&db), 0o600);
+        assert_eq!(mode(&data_dir), 0o700);
+        // Force WAL/SHM creation and re-open after loosening permissions.
+        let info = MediaInfo::default();
+        store.put_probe("/x.mkv", 1, 1, &info);
+        let wal = data_dir.join("duck-media.db-wal");
+        let shm = data_dir.join("duck-media.db-shm");
+        for p in [&wal, &shm] {
+            if p.exists() {
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o644)).unwrap();
+            }
+        }
+        std::fs::set_permissions(&db, std::fs::Permissions::from_mode(0o644)).unwrap();
+        drop(store);
+        let _store = Store::open(&db).unwrap();
+        assert_eq!(mode(&db), 0o600);
+        for p in [&wal, &shm] {
+            if p.exists() {
+                assert_eq!(mode(p), 0o600, "{} not restricted", p.display());
+            }
+        }
     }
 
     #[test]

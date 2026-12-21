@@ -137,8 +137,10 @@ returned by the API). Scan history and jobs are browsable in the web UI
 (Tasks panel → **History**, and **View latest scan** in folder context
 menus). On startup, jobs left running by a crash are marked failed
 (interrupted) and orphaned `*.duck-media-partial*` temp files are
-removed. The DB contains no user accounts besides those saved
-OpenSubtitles settings. If the DB
+removed. The database file (and its WAL/SHM siblings) is created with
+owner-only `0600` permissions and the data dir with `0700`. The DB
+contains no user accounts besides those saved OpenSubtitles settings.
+If the DB
 is corrupt/unwritable the server warns and continues in-memory.
 
 ## Limitations
