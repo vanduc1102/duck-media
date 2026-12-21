@@ -88,22 +88,26 @@ pub fn build_plan(
         args.extend(["-c:v".into(), "copy".into()]);
     }
 
-    if !info.audio.is_empty() {
-        let all_allowed = info
-            .audio
-            .iter()
-            .all(|a| profile.audio_codecs.contains(&a.codec));
-        if all_allowed {
-            args.extend(["-c:a".into(), "copy".into()]);
+    // Per-stream audio decisions: copy streams that already satisfy the
+    // profile, transcode only offending ones (and downmix over-limit channels).
+    for (index, audio) in info.audio.iter().enumerate() {
+        let codec_allowed = profile.audio_codecs.contains(&audio.codec);
+        let channels_ok = audio.channels <= profile.max_audio_channels;
+        if codec_allowed && channels_ok {
+            args.extend([format!("-c:a:{index}"), "copy".into()]);
         } else {
-            args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]);
-        }
-        let too_many = info
-            .audio
-            .iter()
-            .any(|a| a.channels > profile.max_audio_channels);
-        if too_many && profile.max_audio_channels <= 2 {
-            args.extend(["-ac".into(), "2".into()]);
+            args.extend([
+                format!("-c:a:{index}"),
+                "aac".into(),
+                format!("-b:a:{index}"),
+                "192k".into(),
+            ]);
+            if !channels_ok {
+                args.extend([
+                    format!("-ac:a:{index}"),
+                    profile.max_audio_channels.to_string(),
+                ]);
+            }
         }
     }
 
@@ -308,7 +312,8 @@ mod tests {
         );
         let joined = plan.args.join(" ");
         assert!(joined.contains("-c:v copy"), "{joined}");
-        assert!(joined.contains("-c:a aac"), "{joined}");
+        assert!(joined.contains("-c:a:0 aac -b:a:0 192k"), "{joined}");
+        assert!(!joined.contains("-ac:a:0"), "{joined}");
         assert!(joined.contains("-map 0:2"), "{joined}");
         assert!(!joined.contains("0:3"), "{joined}");
         assert!(!plan.video_transcode);
@@ -338,6 +343,69 @@ mod tests {
         assert!(plan.video_transcode);
         assert!(plan.args.join(" ").contains("libx264"));
         assert!(plan.args.join(" ").contains("-crf 20"));
+    }
+
+    fn audio_test_info(audio: Vec<AudioStream>) -> MediaInfo {
+        let mut info = sample();
+        info.audio = audio;
+        info.subtitles.clear();
+        info
+    }
+
+    fn audio_stream(codec: &str, channels: u64) -> AudioStream {
+        AudioStream {
+            index: 1,
+            codec: codec.to_string(),
+            channels,
+            ..AudioStream::default()
+        }
+    }
+
+    fn plan_for_audio(audio: Vec<AudioStream>, profile_id: &str) -> String {
+        let profile = presets().into_iter().find(|p| p.id == profile_id).unwrap();
+        let info = audio_test_info(audio);
+        build_plan(
+            Path::new("/lib/movie.mkv"),
+            Path::new("/lib/movie.partial.mp4"),
+            &info,
+            &profile,
+            18,
+            &|_| PathBuf::from("/tmp/x.srt"),
+            &|_| PathBuf::from("/lib/x.srt"),
+        )
+        .args
+        .join(" ")
+    }
+
+    #[test]
+    fn mixed_audio_tracks_keep_allowed_copy() {
+        let joined = plan_for_audio(
+            vec![audio_stream("aac", 2), audio_stream("dts", 6)],
+            "lg-safe",
+        );
+        assert!(joined.contains("-c:a:0 copy"), "{joined}");
+        assert!(joined.contains("-c:a:1 aac -b:a:1 192k"), "{joined}");
+        assert!(!joined.contains("-ac:a:0"), "{joined}");
+        assert!(!joined.contains("-ac:a:1"), "{joined}");
+    }
+
+    #[test]
+    fn eight_channel_audio_downmixes_to_profile_max() {
+        let safe = plan_for_audio(vec![audio_stream("aac", 8)], "lg-safe");
+        assert!(safe.contains("-c:a:0 aac"), "{safe}");
+        assert!(safe.contains("-ac:a:0 6"), "{safe}");
+        let hd = plan_for_audio(vec![audio_stream("aac", 6)], "lg-1080p");
+        assert!(hd.contains("-c:a:0 aac"), "{hd}");
+        assert!(hd.contains("-ac:a:0 2"), "{hd}");
+    }
+
+    #[test]
+    fn compliant_audio_is_copied_and_no_audio_emits_no_audio_args() {
+        let safe = plan_for_audio(vec![audio_stream("aac", 6)], "lg-safe");
+        assert!(safe.contains("-c:a:0 copy"), "{safe}");
+        assert!(!safe.contains("-ac:a"), "{safe}");
+        let none = plan_for_audio(vec![], "lg-safe");
+        assert!(!none.contains("-c:a"), "{none}");
     }
 
     #[test]
