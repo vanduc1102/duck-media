@@ -81,7 +81,9 @@ A scan reports machine-readable reasons (`container_unsupported`,
 
 1. Create a free account at <https://www.opensubtitles.com> and a
    personal API key.
-2. Start duck-media with the key (env var preferred for secrets):
+2. Start duck-media with the key (env var preferred for secrets), or
+   paste the key into the subtitle dialog's **OpenSubtitles API key**
+   field and click *Save settings*:
 
    ```sh
    DUCK_MEDIA_OPENSUBTITLES_API_KEY=… duck-media /srv/media -A --allow-media
@@ -89,21 +91,22 @@ A scan reports machine-readable reasons (`container_unsupported`,
 
    Downloads also need a user JWT: set
    `DUCK_MEDIA_OPENSUBTITLES_USERNAME` / `DUCK_MEDIA_OPENSUBTITLES_PASSWORD`
-   (or the `--opensubtitles-*` flags / config keys).
+   (or the `--opensubtitles-*` flags / config keys) or save them in the
+   dialog as well.
 3. Right-click a file → **Download subtitles…**, pick languages
    (default `vi,en`, `--subtitle-languages`), search, choose a result,
    download. The subtitle lands as `<stem>.<lang>.srt` next to the video
    and is never overwritten under the default `skip` conflict policy.
 
 The dialog's **API endpoint** (prefilled with
-`https://api.opensubtitles.com/api/v1`), **username**, and **password**
-fields can be saved with *Save settings*: they persist in the server's
-SQLite database, are prefilled next time, and apply to every
-search/download without a restart (saved DB values override
-config/env). The password is write-only — it is never sent back by the
-settings API (the field just shows a "saved" placeholder), and leaving
-it blank when saving keeps the existing one. The API key itself stays
-server config/env-only.
+`https://api.opensubtitles.com/api/v1`), **API key**, **username**, and
+**password** fields can be saved with *Save settings*: they persist in
+the server's SQLite database, are prefilled next time, and apply to
+every search/download without a restart (saved DB values override
+config/env). The API key and password are write-only — they are never
+sent back by the settings API (the fields just show a "saved"
+placeholder), and leaving them blank when saving keeps the existing
+ones.
 
 Search uses the OpenSubtitles file hash first, then a filename fallback —
 always skim the release name before downloading.

@@ -416,7 +416,8 @@ fn convert_mkv_to_mp4_and_cancel_cleans_partial() -> Result<(), Error> {
 fn subtitle_settings_saved_persist_and_are_used() -> Result<(), Error> {
     use std::sync::atomic::Ordering;
     let mock = start_mock_opensubtitles();
-    let extra = ["--opensubtitles-api-key", "test-key"];
+    // No server-side API key: everything comes from the saved settings.
+    let extra: [&str; 0] = [];
     let Some(mut server) = start_media_server_with(&extra)? else {
         return Ok(());
     };
@@ -442,24 +443,29 @@ fn subtitle_settings_saved_persist_and_are_used() -> Result<(), Error> {
             "base_url": mock.url.clone(),
             "username": "alice",
             "password": "secret1",
+            "api_key": "key-secret-1",
         }))
         .send()?;
     assert_eq!(saved.status(), StatusCode::OK);
     let text = saved.text()?;
     assert!(!text.contains("secret1"), "password leaked: {text}");
+    assert!(!text.contains("key-secret-1"), "API key leaked: {text}");
     let saved: Value = serde_json::from_str(&text)?;
     assert_eq!(saved["base_url"], mock.url);
     assert_eq!(saved["username"], "alice");
     assert_eq!(saved["has_password"], true);
+    assert_eq!(saved["has_api_key"], true);
 
     // Persist across a restart (same data dir).
     server.restart(&extra)?;
     let text = reqwest::blocking::get(&settings_url)?.text()?;
     assert!(!text.contains("secret1"), "password leaked: {text}");
+    assert!(!text.contains("key-secret-1"), "API key leaked: {text}");
     let loaded: Value = serde_json::from_str(&text)?;
     assert_eq!(loaded["base_url"], mock.url);
     assert_eq!(loaded["username"], "alice");
     assert_eq!(loaded["has_password"], true);
+    assert_eq!(loaded["has_api_key"], true);
 
     // Search uses the saved endpoint (mock), not the public API.
     let finished = create_and_wait(

@@ -5435,9 +5435,21 @@ async function loadSubtitleSettings() {
         ? "Password saved (leave blank to keep)"
         : "Password";
     }
+    setSecretPlaceholder(
+      document.getElementById("mediaOsApiKey"),
+      saved.has_api_key,
+      "API key saved (leave blank to keep)",
+      "OpenSubtitles API key",
+    );
   } catch (err) {
     // Keep the prefilled defaults from the markup.
   }
+}
+
+function setSecretPlaceholder(el, saved, savedText, emptyText) {
+  if (!el) return;
+  el.value = "";
+  el.placeholder = saved ? savedText : emptyText;
 }
 
 async function saveSubtitleSettings() {
@@ -5445,10 +5457,12 @@ async function saveSubtitleSettings() {
   const baseUrl = document.getElementById("mediaApiEndpoint")?.value.trim();
   const username = document.getElementById("mediaOsUsername")?.value.trim();
   const password = document.getElementById("mediaOsPassword")?.value || "";
+  const apiKey = document.getElementById("mediaOsApiKey")?.value || "";
   const payload = {};
   if (baseUrl !== undefined) payload.base_url = baseUrl;
   if (username !== undefined) payload.username = username;
   if (password) payload.password = password;
+  if (apiKey) payload.api_key = apiKey;
   try {
     const res = await fetch(mediaUrl("media/subtitles/settings"), {
       method: "POST",
@@ -5464,6 +5478,12 @@ async function saveSubtitleSettings() {
         ? "Password saved (leave blank to keep)"
         : "Password";
     }
+    setSecretPlaceholder(
+      document.getElementById("mediaOsApiKey"),
+      saved.has_api_key,
+      "API key saved (leave blank to keep)",
+      "OpenSubtitles API key",
+    );
     if (status) status.textContent = "Subtitle settings saved.";
     showToast("Subtitle settings saved.", "success");
   } catch (err) {

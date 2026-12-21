@@ -554,6 +554,7 @@ impl Server {
                         "base_url": saved.base_url,
                         "username": saved.username.unwrap_or_default(),
                         "has_password": saved.password.is_some(),
+                        "has_api_key": saved.api_key.is_some(),
                     });
                     respond_json(res, StatusCode::OK, &payload, head_only)?;
                 }
@@ -609,12 +610,14 @@ impl Server {
                         base_url.as_deref(),
                         field("username").as_deref(),
                         field("password").as_deref(),
+                        field("api_key").as_deref(),
                     );
                     let saved = store.opensubtitles_settings();
                     let payload = serde_json::json!({
                         "base_url": saved.base_url,
                         "username": saved.username.unwrap_or_default(),
                         "has_password": saved.password.is_some(),
+                        "has_api_key": saved.api_key.is_some(),
                     });
                     respond_json(res, StatusCode::OK, &payload, false)?;
                 }
