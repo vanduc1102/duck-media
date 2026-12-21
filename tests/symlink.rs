@@ -9,8 +9,6 @@ use rstest::rstest;
 use std::os::unix::fs::symlink as symlink_dir;
 #[cfg(unix)]
 use std::os::unix::fs::symlink as symlink_file;
-#[cfg(windows)]
-use std::os::windows::fs::symlink_dir;
 
 #[rstest]
 fn default_not_allow_symlink(server: TestServer, tmpdir: TempDir) -> Result<(), Error> {

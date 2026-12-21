@@ -1011,12 +1011,6 @@ impl Server {
         for comp in Path::new(path).components() {
             if let Component::Normal(v) = comp {
                 let v = v.to_string_lossy();
-                if cfg!(windows) {
-                    let chars: Vec<char> = v.chars().collect();
-                    if chars.len() == 2 && chars[1] == ':' && chars[0].is_ascii_alphabetic() {
-                        return None;
-                    }
-                }
                 parts.push(v.into_owned());
             } else {
                 return None;
@@ -2255,12 +2249,6 @@ impl Server {
         for comp in Path::new(path).components() {
             if let Component::Normal(v) = comp {
                 let v = v.to_string_lossy();
-                if cfg!(windows) {
-                    let chars: Vec<char> = v.chars().collect();
-                    if chars.len() == 2 && chars[1] == ':' && chars[0].is_ascii_alphabetic() {
-                        return None;
-                    }
-                }
                 parts.push(v);
             } else {
                 return None;
@@ -2283,11 +2271,7 @@ impl Server {
         if path.is_empty() {
             return Some(self.args.serve_path.clone());
         }
-        let path = if cfg!(windows) {
-            path.replace('/', "\\")
-        } else {
-            path.to_string()
-        };
+        let path = path.to_string();
         join_within(&self.args.serve_path, &path)
     }
 
@@ -2748,11 +2732,7 @@ fn respond_json<T: Serialize>(
 
 fn normalize_path<P: AsRef<Path>>(path: P) -> String {
     let path = path.as_ref().to_str().unwrap_or_default();
-    if cfg!(windows) {
-        path.replace('\\', "/")
-    } else {
-        path.to_string()
-    }
+    path.to_string()
 }
 
 async fn ensure_path_parent(path: &Path) -> Result<()> {

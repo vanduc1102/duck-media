@@ -188,22 +188,14 @@ mod tests {
 
     #[test]
     fn test_join_within() {
-        let base = if cfg!(windows) {
-            Path::new(r"C:\srv\assets")
-        } else {
-            Path::new("/srv/assets")
-        };
+        let base = Path::new("/srv/assets");
         assert_eq!(join_within(base, "index.js"), Some(base.join("index.js")));
         assert_eq!(
             join_within(base, "css/index.css"),
             Some(base.join("css/index.css"))
         );
         // An operand that `Path::join` treats as replacing the base is refused.
-        let escape = if cfg!(windows) {
-            "C:secret"
-        } else {
-            "/etc/passwd"
-        };
+        let escape = "/etc/passwd";
         assert_eq!(join_within(base, escape), None);
         // `starts_with` is lexical, so `..` must be rejected explicitly.
         assert_eq!(join_within(base, ".."), None);

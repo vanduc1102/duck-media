@@ -229,11 +229,7 @@ async fn extract_binary(archive: &[u8], asset: &GithubAsset) -> Result<(PathBuf,
         bail!("Failed to extract release archive: tar exited with {status}");
     }
 
-    let bin_name = if cfg!(windows) {
-        "duck-media.exe"
-    } else {
-        "duck-media"
-    };
+    let bin_name = "duck-media";
     let bin_path = WalkDir::new(&temp_dir)
         .follow_links(false)
         .into_iter()
@@ -291,31 +287,6 @@ async fn replace_current_binary_inner(binary: &Path) -> Result<()> {
         }
     }
 
-    #[cfg(windows)]
-    {
-        let backup = parent.join(format!(".{file_name}.old-{}", Uuid::new_v4()));
-        if let Err(err) = fs::rename(&current_exe, &backup).await {
-            let _ = fs::remove_file(&staged).await;
-            if is_permission_denied(&err) {
-                return privileged_install(binary, &current_exe).await;
-            }
-            return Err(err).with_context(|| {
-                format!("Failed to move {} out of the way", current_exe.display())
-            });
-        }
-        if let Err(err) = fs::rename(&staged, &current_exe).await {
-            let _ = fs::rename(&backup, &current_exe).await;
-            let _ = fs::remove_file(&staged).await;
-            if is_permission_denied(&err) {
-                return privileged_install(binary, &current_exe).await;
-            }
-            return Err(err).with_context(|| permission_error_message(&current_exe));
-        }
-        // The old executable is still running, so removing it may fail on
-        // Windows. It is harmless to leave the hidden backup behind.
-        let _ = fs::remove_file(&backup).await;
-    }
-
     Ok(())
 }
 
@@ -345,10 +316,6 @@ async fn privileged_install(source: &Path, destination: &Path) -> Result<()> {
     // Passwordless sudo is the only non-interactive way to elevate on a
     // headless server.
     if run_install_command("sudo", &["-n"], source, destination).await {
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    if run_osascript_install(source, destination).await {
         return Ok(());
     }
     #[cfg(target_os = "linux")]
@@ -390,39 +357,6 @@ async fn run_install_command(
         tokio::time::timeout(Duration::from_secs(120), command.status()).await,
         Ok(Ok(status)) if status.success()
     )
-}
-
-#[cfg(target_os = "macos")]
-async fn run_osascript_install(source: &Path, destination: &Path) -> bool {
-    let install_command = format!(
-        "install -m 0755 {} {}",
-        shell_single_quote(&source.to_string_lossy()),
-        shell_single_quote(&destination.to_string_lossy())
-    );
-    let script = format!(
-        "do shell script {} with administrator privileges",
-        apple_script_quote(&install_command)
-    );
-    let mut command = tokio::process::Command::new("osascript");
-    command.arg("-e").arg(script);
-    command
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    matches!(
-        tokio::time::timeout(Duration::from_secs(120), command.status()).await,
-        Ok(Ok(status)) if status.success()
-    )
-}
-
-#[cfg(target_os = "macos")]
-fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-#[cfg(target_os = "macos")]
-fn apple_script_quote(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 fn release_url(release: &GithubRelease) -> String {
@@ -470,21 +404,12 @@ fn target_triple() -> Option<&'static str> {
         ("linux", "x86_64") => Some("x86_64-unknown-linux-musl"),
         ("linux", "aarch64") => Some("aarch64-unknown-linux-musl"),
         ("linux", "arm") => Some("armv7-unknown-linux-musleabihf"),
-        ("macos", "x86_64") => Some("x86_64-apple-darwin"),
-        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
-        ("windows", "x86_64") => Some("x86_64-pc-windows-msvc"),
-        ("windows", "aarch64") => Some("aarch64-pc-windows-msvc"),
         _ => None,
     }
 }
 
 fn find_asset<'a>(release: &'a GithubRelease, target: &str) -> Option<&'a GithubAsset> {
-    let extension = if target.contains("windows") {
-        "zip"
-    } else {
-        "tar.gz"
-    };
-    let suffix = format!("-{target}.{extension}");
+    let suffix = format!("-{target}.tar.gz");
     release
         .assets
         .iter()
@@ -526,6 +451,6 @@ mod tests {
             asset.name,
             "duck-media-v1.0.10-x86_64-unknown-linux-musl.tar.gz"
         );
-        assert!(find_asset(&release, "aarch64-apple-darwin").is_none());
+        assert!(find_asset(&release, "aarch64-pc-windows-msvc").is_none());
     }
 }

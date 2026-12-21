@@ -446,8 +446,6 @@ fn task_info_folder(#[with(&["-A"])] server: TestServer) -> Result<(), Error> {
     std::fs::write(root.join("src/sub/b.txt"), "bb")?;
     #[cfg(unix)]
     std::os::unix::fs::symlink("a.txt", root.join("src/link.txt"))?;
-    #[cfg(windows)]
-    std::os::windows::fs::symlink_file("a.txt", root.join("src/link.txt"))?;
     set_mtime(&root.join("src/a.txt"), 1_000);
     set_mtime(&root.join("src/big.txt"), 3_000);
     set_mtime(&root.join("src/sub/b.txt"), 2_000);

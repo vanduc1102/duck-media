@@ -61,15 +61,7 @@ cargo install --git https://github.com/vanduc1102/duck-media --locked --force
 docker run -v `pwd`:/data -p 5000:5000 --rm vanduc1102/duck-media /data -A
 ```
 
-### With [Homebrew](https://brew.sh)
-
-```
-brew install duck-media
-```
-
-### Binaries on macOS, Linux, Windows
-
-Download from [Github Releases](https://github.com/vanduc1102/duck-media/releases), unzip and add duck-media to your $PATH.
+Download the Linux binary from [Github Releases](https://github.com/vanduc1102/duck-media/releases), unzip and add duck-media to your $PATH.
 
 ## CLI
 
@@ -488,7 +480,7 @@ scripts/check.sh
 - `cargo clippy --locked --all --all-targets --all-features -- -D warnings`
 - `cargo test --locked --all --all-features`
 
-Formatting and lint configuration lives in `rustfmt.toml`, `clippy.toml`, `.editorconfig`, and the `[lints]` section of `Cargo.toml`. CI runs the same checks on Linux, macOS, and Windows.
+Formatting and lint configuration lives in `rustfmt.toml`, `clippy.toml`, `.editorconfig`, and the `[lints]` section of `Cargo.toml`. CI runs the same checks on Linux. duck-media supports Linux only.
 
 ## License
 
