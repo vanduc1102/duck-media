@@ -28,7 +28,7 @@ fn start_mock_release(archive: Vec<u8>) -> String {
                 .unwrap_or("/")
                 .to_string();
             let (status, body): (&str, Vec<u8>) = if path.starts_with("/releases/latest") {
-                let target = match (std::env::consts::ARCH) {
+                let target = match std::env::consts::ARCH {
                     "aarch64" => "aarch64-unknown-linux-musl",
                     "arm" => "armv7-unknown-linux-musleabihf",
                     _ => "x86_64-unknown-linux-musl",
