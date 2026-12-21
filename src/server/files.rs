@@ -1,6 +1,98 @@
 use super::*;
+use std::process::Stdio;
+use std::time::Duration;
 
 impl Server {
+    /// Serve a media file's subtitle as WebVTT for browser playback:
+    /// sidecar `<stem>[.<lang>].srt` (converted) or embedded text stream
+    /// via `?vtt&track=<stream-index>` extracted with ffmpeg.
+    pub(super) async fn handle_send_vtt(
+        &self,
+        path: &Path,
+        query_params: &HashMap<String, String>,
+        head_only: bool,
+        res: &mut Response,
+    ) -> Result<()> {
+        let body: Vec<u8> = if let Some(track) = query_params.get("track").filter(|v| !v.is_empty())
+        {
+            let Ok(index) = track.parse::<u64>() else {
+                DuckMediaErrorCode::InvalidMedia.respond_with(res, "Invalid subtitle track index");
+                return Ok(());
+            };
+            let Some(media) = &self.media else {
+                DuckMediaErrorCode::MediaDisabled.respond(res);
+                return Ok(());
+            };
+            let Some(ffmpeg) = media.detect().ffmpeg else {
+                DuckMediaErrorCode::ToolsMissing
+                    .respond_with(res, "ffmpeg is required to extract embedded subtitles");
+                return Ok(());
+            };
+            let mut cmd = tokio::process::Command::new(ffmpeg);
+            cmd.arg("-hide_banner")
+                .arg("-loglevel")
+                .arg("error")
+                .arg("-nostdin")
+                .arg("-i")
+                .arg(path)
+                .arg("-map")
+                .arg(format!("0:{index}"))
+                .arg("-f")
+                .arg("webvtt")
+                .arg("pipe:1")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            let output = match tokio::time::timeout(Duration::from_secs(60), cmd.output()).await {
+                Ok(Ok(output)) => output,
+                _ => {
+                    DuckMediaErrorCode::InvalidMedia
+                        .respond_with(res, "Failed to extract embedded subtitle");
+                    return Ok(());
+                }
+            };
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let message = stderr.lines().next().unwrap_or("ffmpeg failed");
+                DuckMediaErrorCode::InvalidMedia.respond_with(res, message.trim());
+                return Ok(());
+            }
+            output.stdout
+        } else {
+            let lang = query_params
+                .get("lang")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty());
+            let dir = path.parent().unwrap_or_else(|| Path::new(""));
+            let stem = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let srt_path = match lang {
+                Some(lang) => dir.join(format!("{stem}.{lang}.srt")),
+                None => dir.join(format!("{stem}.srt")),
+            };
+            if !srt_path.is_file() || self.guard_root_contained(&srt_path).await {
+                status_not_found(res);
+                return Ok(());
+            }
+            let text = tokio::fs::read_to_string(&srt_path).await?;
+            crate::media::subtitles::srt_to_vtt(&text).into_bytes()
+        };
+        res.headers_mut().insert(
+            "content-type",
+            HeaderValue::from_static("text/vtt; charset=utf-8"),
+        );
+        res.headers_mut()
+            .typed_insert(ContentLength(body.len() as u64));
+        res.headers_mut()
+            .typed_insert(CacheControl::new().with_no_cache());
+        if !head_only {
+            *res.body_mut() = body_full(body);
+        }
+        Ok(())
+    }
     pub(super) async fn handle_upload(
         &self,
         path: &Path,

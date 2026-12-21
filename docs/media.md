@@ -143,6 +143,15 @@ contains no user accounts besides those saved OpenSubtitles settings.
 If the DB
 is corrupt/unwritable the server warns and continues in-memory.
 
+## Web player
+
+Media files can be played in the browser: right-click a video → **Play**.
+The player streams the file (HTTP Range) and lists available subtitles —
+sidecar `.srt` files next to the media and embedded text subtitles —
+converted to WebVTT on the fly (`?vtt&lang=<lang>` sidecar,
+`?vtt&track=<index>` embedded via ffmpeg). Bitmap subtitles cannot be
+rendered in the browser.
+
 ## Limitations
 
 - No OCR for bitmap subtitles; no HDR→SDR tone mapping guarantees.

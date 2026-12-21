@@ -305,6 +305,39 @@ pub async fn opensubtitles_hash(path: &Path) -> Result<String> {
     Ok(format!("{hash:016x}"))
 }
 
+/// Convert SubRip (.srt) text to WebVTT for browser `<track>` playback.
+pub fn srt_to_vtt(input: &str) -> String {
+    let input = input.strip_prefix('\u{feff}').unwrap_or(input);
+    let normalized = input.replace("\r\n", "\n").replace('\r', "\n");
+    let mut cues: Vec<String> = Vec::new();
+    for block in normalized.split("\n\n") {
+        let lines: Vec<&str> = block
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        let Some(ts_index) = lines.iter().position(|line| line.contains("-->")) else {
+            continue;
+        };
+        let mut cue = lines[ts_index].replace(',', ".");
+        for line in &lines[ts_index + 1..] {
+            cue.push('\n');
+            cue.push_str(line);
+        }
+        cues.push(cue);
+    }
+    let mut out = String::from("WEBVTT\n");
+    for cue in cues {
+        out.push('\n');
+        out.push_str(&cue);
+        out.push('\n');
+    }
+    if out.len() == "WEBVTT\n".len() {
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +365,27 @@ mod tests {
         assert_eq!(got[0].downloads, 42);
         assert!(got[0].hearing_impaired);
         assert_eq!(got[0].format, "srt");
+    }
+
+    #[test]
+    fn srt_to_vtt_converts_bom_crlf_timestamps_and_html() {
+        let srt = "\u{feff}1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Hello</i>\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nWorld\r\n";
+        let vtt = srt_to_vtt(srt);
+        assert!(vtt.starts_with("WEBVTT\n\n"), "{vtt}");
+        assert!(vtt.contains("00:00:01.000 --> 00:00:02.500"), "{vtt}");
+        assert!(vtt.contains("<i>Hello</i>"), "{vtt}");
+        assert!(vtt.contains("00:00:03.000 --> 00:00:04.000"), "{vtt}");
+        assert!(!vtt.contains('\u{feff}'));
+        assert!(!vtt.contains("\n1\n"), "cue indices dropped: {vtt}");
+        assert!(!vtt.contains("\n2\n"), "cue indices dropped: {vtt}");
+        assert!(!vtt.contains(','));
+    }
+
+    #[test]
+    fn srt_to_vtt_skips_malformed_blocks_and_empty_input() {
+        let vtt = srt_to_vtt("garbage\n\n1\nno timestamp\n");
+        assert_eq!(vtt, "WEBVTT\n\n");
+        assert_eq!(srt_to_vtt(""), "WEBVTT\n\n");
     }
 
     #[tokio::test]

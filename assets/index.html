@@ -425,6 +425,25 @@
     </div>
   </div>
 
+  <div class="modal fade" id="playerModal" tabindex="-1" aria-labelledby="playerModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title text-break" id="playerModalLabel">Play</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <video id="playerVideo" class="w-100 bg-black rounded" controls playsinline preload="metadata" style="max-height: 75vh"></video>
+          <div class="small text-secondary mt-2" id="playerStatus" role="status" aria-live="polite"></div>
+        </div>
+        <div class="modal-footer">
+          <a class="btn btn-sm btn-outline-secondary me-auto" id="playerDownloadLink" href="#">Open in new tab</a>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal fade" id="infoModal" tabindex="-1" aria-labelledby="infoModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable conflict-modal-dialog">
       <div class="modal-content">

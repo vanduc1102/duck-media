@@ -509,6 +509,63 @@ fn subtitle_search_without_api_key_fails_cleanly() -> Result<(), Error> {
     Ok(())
 }
 
+#[rstest]
+fn tracks_endpoint_and_webvtt_conversion() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    generate_library(server.root())?;
+    std::fs::write(
+        server.root().join("clips/movie.en.srt"),
+        "1\n00:00:00,000 --> 00:00:00,900\nHello\n\n",
+    )?;
+    let text = reqwest::blocking::get(format!(
+        "{}__duck-media__/media/subtitles/tracks?path=%2Fclips%2Fmovie.mkv",
+        server.url()
+    ))?
+    .text()?;
+    let payload: Value = serde_json::from_str(&text)?;
+    let tracks = payload["tracks"].as_array().unwrap();
+    assert!(
+        tracks
+            .iter()
+            .any(|t| t["kind"] == "sidecar" && t["language"] == "en"),
+        "{payload}"
+    );
+    assert!(tracks.iter().any(|t| t["kind"] == "embedded"), "{payload}");
+
+    // Sidecar converted to WebVTT.
+    let resp = reqwest::blocking::get(format!("{}clips/movie.mkv?vtt&lang=en", server.url()))?;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp
+        .headers()
+        .get("content-type")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("text/vtt"));
+    let body = resp.text()?;
+    assert!(body.starts_with("WEBVTT"), "{body}");
+    assert!(body.contains("00:00:00.000 --> 00:00:00.900"), "{body}");
+
+    // Embedded subtitle extracted by ffmpeg as WebVTT.
+    let embedded = tracks.iter().find(|t| t["kind"] == "embedded").unwrap();
+    let url = format!(
+        "{}{}",
+        server.url(),
+        embedded["url"].as_str().unwrap().trim_start_matches('/')
+    );
+    let resp = reqwest::blocking::get(url)?;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = resp.text()?;
+    assert!(body.trim_start().starts_with("WEBVTT"), "{body}");
+
+    // Missing sidecar language -> 404.
+    let resp = reqwest::blocking::get(format!("{}clips/movie.mkv?vtt&lang=zz", server.url()))?;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    Ok(())
+}
+
 /// Live OpenSubtitles check — ignored in CI (needs a real API key + network):
 /// `DUCK_MEDIA_OPENSUBTITLES_API_KEY=… cargo test --test media -- --ignored`
 #[test]

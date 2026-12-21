@@ -13,6 +13,11 @@ use crate::tasks::Task;
 
 const TEXT_SUBTITLE_CODECS: &[&str] = &["srt", "ass", "ssa", "mov_text", "text"];
 
+/// Whether a subtitle codec is text-based (can be extracted as SRT/WebVTT).
+pub fn is_text_subtitle_codec(codec: &str) -> bool {
+    TEXT_SUBTITLE_CODECS.contains(&codec)
+}
+
 #[derive(Debug, Clone)]
 pub struct SidecarPlan {
     pub temp_path: PathBuf,
