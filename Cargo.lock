@@ -596,8 +596,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "duck-fs"
-version = "1.0.14"
+name = "duck-media"
+version = "1.0.0"
 dependencies = [
  "alphanumeric-sort",
  "anyhow",

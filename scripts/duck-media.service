@@ -1,6 +1,6 @@
 [Unit]
-Description=duck-fs file server
-Documentation=https://github.com/vanduc1102/duck-fs
+Description=duck-media file server
+Documentation=https://github.com/vanduc1102/duck-media
 After=network-online.target
 Wants=network-online.target
 # For a mounted network share, add remote-fs.target and a mount dependency, e.g.:
@@ -9,10 +9,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=duck-fs
-Group=duck-fs
-WorkingDirectory=/srv/duck-fs
-ExecStart=/usr/local/bin/duck-fs --config /etc/duck-fs/config.yaml
+User=duck-media
+Group=duck-media
+WorkingDirectory=/srv/duck-media
+ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -21,8 +21,8 @@ ProtectSystem=strict
 ProtectHome=true
 # Optional: grant access through a local supplementary group.
 # SupplementaryGroups=shared
-# Must include every directory duck-fs needs to write to (including share mount points).
-ReadWritePaths=/srv/duck-fs
+# Must include every directory duck-media needs to write to (including share mount points).
+ReadWritePaths=/srv/duck-media
 
 [Install]
 WantedBy=multi-user.target

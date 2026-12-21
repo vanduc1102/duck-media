@@ -1,7 +1,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use crate::auth::{www_authenticate, AccessControl, AccessPaths, AccessPerm, EntryAccess};
-use crate::error::DuckFsErrorCode;
+use crate::error::DuckMediaErrorCode;
 use crate::http_utils::{body_full, IncomingStream, LengthLimitedStream};
 use crate::noscript::{detect_noscript, generate_noscript_html};
 use crate::tasks::{ConflictPolicy, TaskAction, TaskManager, TaskSnapshot, TaskSpec, TASKS_PATH};
@@ -65,7 +65,7 @@ const INDEX_NAME: &str = "index.html";
 const BUF_SIZE: usize = 65536;
 const EDITABLE_TEXT_MAX_SIZE: u64 = 4194304; // 4M
 const RESUMABLE_UPLOAD_MIN_SIZE: u64 = 20971520; // 20M
-const HEALTH_CHECK_PATH: &str = "__duck-fs__/health";
+const HEALTH_CHECK_PATH: &str = "__duck-media__/health";
 pub const MAX_SUBPATHS_COUNT: u64 = 1000;
 
 pub struct Server {
@@ -90,7 +90,7 @@ struct TaskRequest {
 
 impl Server {
     pub fn init(args: Args, running: Arc<AtomicBool>) -> Result<Self> {
-        let assets_prefix = format!("__duck-fs_v{}__/", env!("CARGO_PKG_VERSION"));
+        let assets_prefix = format!("__duck-media_v{}__/", env!("CARGO_PKG_VERSION"));
         let single_file_req_paths = if args.path_is_file {
             vec![
                 args.uri_prefix.to_string(),
@@ -171,7 +171,7 @@ impl Server {
         let relative_path = match self.resolve_path(req_path) {
             Some(v) => v,
             None => {
-                DuckFsErrorCode::InvalidPath.respond(&mut res);
+                DuckMediaErrorCode::InvalidPath.respond(&mut res);
                 return Ok(res);
             }
         };
@@ -255,7 +255,7 @@ impl Server {
                 return Ok(res);
             }
             (Some(_), None) => {
-                DuckFsErrorCode::Forbidden.respond(&mut res);
+                DuckMediaErrorCode::Forbidden.respond(&mut res);
                 return Ok(res);
             }
             (x, Some(y)) => (x, y),
@@ -315,7 +315,7 @@ impl Server {
         let path = match self.join_path(&relative_path) {
             Some(v) => v,
             None => {
-                DuckFsErrorCode::Forbidden.respond(&mut res);
+                DuckMediaErrorCode::Forbidden.respond(&mut res);
                 return Ok(res);
             }
         };
@@ -395,7 +395,7 @@ impl Server {
                         .await?;
                     } else if has_query_flag(&query_params, "zip") {
                         if !allow_archive {
-                            DuckFsErrorCode::ArchiveDisabled.respond(&mut res);
+                            DuckMediaErrorCode::ArchiveDisabled.respond(&mut res);
                             return Ok(res);
                         }
                         self.handle_zip_dir(path, head_only, user.clone(), access_paths, &mut res)
@@ -456,7 +456,7 @@ impl Server {
                         if self.args.allow_hash {
                             self.handle_hash_file(path, head_only, &mut res).await?;
                         } else {
-                            DuckFsErrorCode::HashDisabled.respond(&mut res);
+                            DuckMediaErrorCode::HashDisabled.respond(&mut res);
                         }
                     } else {
                         self.handle_send_file(path, headers, head_only, &mut res)
@@ -486,11 +486,11 @@ impl Server {
             }
             Method::PUT => {
                 if is_dir {
-                    DuckFsErrorCode::IsADirectory.respond(&mut res);
+                    DuckMediaErrorCode::IsADirectory.respond(&mut res);
                 } else if !allow_upload {
-                    DuckFsErrorCode::UploadDisabled.respond(&mut res);
+                    DuckMediaErrorCode::UploadDisabled.respond(&mut res);
                 } else if !allow_delete && size > 0 {
-                    DuckFsErrorCode::DeleteDisabled.respond(&mut res);
+                    DuckMediaErrorCode::DeleteDisabled.respond(&mut res);
                 } else if check_preconditions_for_meta(headers, meta.as_ref(), &mut res) {
                     self.handle_upload(path, None, size, req, &mut res).await?;
                 }
@@ -499,12 +499,12 @@ impl Server {
                 if is_miss {
                     status_not_found(&mut res);
                 } else if !allow_upload {
-                    DuckFsErrorCode::UploadDisabled.respond(&mut res);
+                    DuckMediaErrorCode::UploadDisabled.respond(&mut res);
                 } else {
                     let offset = match parse_upload_offset(headers, size) {
                         Ok(v) => v,
                         Err(err) => {
-                            DuckFsErrorCode::InvalidUploadOffset
+                            DuckMediaErrorCode::InvalidUploadOffset
                                 .respond_with(&mut res, &err.to_string());
                             return Ok(res);
                         }
@@ -512,7 +512,7 @@ impl Server {
                     match offset {
                         Some(offset) => {
                             if offset < size && !allow_delete {
-                                DuckFsErrorCode::DeleteDisabled.respond(&mut res);
+                                DuckMediaErrorCode::DeleteDisabled.respond(&mut res);
                                 return Ok(res);
                             }
                             if !check_preconditions_for_meta(headers, meta.as_ref(), &mut res) {
@@ -522,17 +522,17 @@ impl Server {
                                 .await?;
                         }
                         None => {
-                            DuckFsErrorCode::MissingUploadOffset.respond(&mut res);
+                            DuckMediaErrorCode::MissingUploadOffset.respond(&mut res);
                         }
                     }
                 }
             }
             Method::DELETE => {
                 if !allow_delete {
-                    DuckFsErrorCode::DeleteDisabled.respond(&mut res);
+                    DuckMediaErrorCode::DeleteDisabled.respond(&mut res);
                 } else if !is_miss {
                     if is_dir && Self::has_restricted_descendant(&access_paths) {
-                        DuckFsErrorCode::ReadonlyDescendant.respond(&mut res);
+                        DuckMediaErrorCode::ReadonlyDescendant.respond(&mut res);
                     } else if check_preconditions_for_meta(headers, meta.as_ref(), &mut res) {
                         self.handle_delete(path, is_dir, &mut res).await?
                     }
@@ -542,7 +542,7 @@ impl Server {
             }
             Method::POST if query_params.contains_key("cleanup") => {
                 if !allow_delete {
-                    DuckFsErrorCode::DeleteDisabled.respond(&mut res);
+                    DuckMediaErrorCode::DeleteDisabled.respond(&mut res);
                 } else if !is_dir {
                     status_not_found(&mut res);
                 } else if let Some(kinds) = query_params
@@ -552,7 +552,7 @@ impl Server {
                     let result = self.handle_cleanup(path, &kinds, user.as_deref()).await?;
                     respond_json(&mut res, StatusCode::OK, &result, false)?;
                 } else {
-                    DuckFsErrorCode::InvalidCleanup.respond(&mut res);
+                    DuckMediaErrorCode::InvalidCleanup.respond(&mut res);
                 }
             }
             method => match method.as_str() {
@@ -560,7 +560,7 @@ impl Server {
                     if is_dir {
                         let access_paths =
                             if access_paths.perm().indexonly() && authorization.is_none() {
-                                // see https://github.com/vanduc1102/duck-fs/issues/229
+                                // see https://github.com/vanduc1102/duck-media/issues/229
                                 AccessPaths::new(AccessPerm::ReadOnly)
                             } else {
                                 access_paths
@@ -596,16 +596,16 @@ impl Server {
                 }
                 "MKCOL" => {
                     if !allow_upload {
-                        DuckFsErrorCode::UploadDisabled.respond(&mut res);
+                        DuckMediaErrorCode::UploadDisabled.respond(&mut res);
                     } else if !is_miss {
-                        DuckFsErrorCode::AlreadyExists.respond(&mut res);
+                        DuckMediaErrorCode::AlreadyExists.respond(&mut res);
                     } else if check_preconditions_for_meta(headers, meta.as_ref(), &mut res) {
                         self.handle_mkcol(path, &mut res).await?;
                     }
                 }
                 "COPY" => {
                     if !allow_upload {
-                        DuckFsErrorCode::UploadDisabled.respond(&mut res);
+                        DuckMediaErrorCode::UploadDisabled.respond(&mut res);
                     } else if is_miss {
                         status_not_found(&mut res);
                     } else if check_preconditions_for_meta(headers, meta.as_ref(), &mut res) {
@@ -614,13 +614,13 @@ impl Server {
                 }
                 "MOVE" => {
                     if !allow_upload {
-                        DuckFsErrorCode::UploadDisabled.respond(&mut res);
+                        DuckMediaErrorCode::UploadDisabled.respond(&mut res);
                     } else if !allow_delete {
-                        DuckFsErrorCode::DeleteDisabled.respond(&mut res);
+                        DuckMediaErrorCode::DeleteDisabled.respond(&mut res);
                     } else if is_miss {
                         status_not_found(&mut res);
                     } else if is_dir && Self::has_restricted_descendant(&access_paths) {
-                        DuckFsErrorCode::ReadonlyDescendant.respond(&mut res);
+                        DuckMediaErrorCode::ReadonlyDescendant.respond(&mut res);
                     } else if check_preconditions_for_meta(headers, meta.as_ref(), &mut res) {
                         self.handle_move(path, &req, &mut res).await?
                     }
@@ -641,7 +641,7 @@ impl Server {
                     }
                 }
                 _ => {
-                    DuckFsErrorCode::MethodNotAllowed.respond(&mut res);
+                    DuckMediaErrorCode::MethodNotAllowed.respond(&mut res);
                 }
             },
         }
@@ -658,7 +658,7 @@ impl Server {
         let head_only = method == Method::HEAD;
         if relative_path == VERSION_PATH {
             if method != Method::GET && !head_only {
-                DuckFsErrorCode::MethodNotAllowed.respond(res);
+                DuckMediaErrorCode::MethodNotAllowed.respond(res);
                 return Ok(());
             }
             let status = update::check_latest().await;
@@ -667,7 +667,7 @@ impl Server {
         }
 
         if method != Method::POST {
-            DuckFsErrorCode::MethodNotAllowed.respond(res);
+            DuckMediaErrorCode::MethodNotAllowed.respond(res);
             return Ok(());
         }
 
@@ -698,7 +698,7 @@ impl Server {
             .await
             .is_some_and(|access| access.perm().readwrite());
         if !can_upgrade {
-            DuckFsErrorCode::Forbidden.respond(res);
+            DuckMediaErrorCode::Forbidden.respond(res);
             return Ok(());
         }
         if self
@@ -764,7 +764,7 @@ impl Server {
         let first = parts.next();
         let second = parts.next();
         if parts.next().is_some() {
-            DuckFsErrorCode::InvalidPath.respond(res);
+            DuckMediaErrorCode::InvalidPath.respond(res);
             return Ok(());
         }
         let head_only = method == Method::HEAD;
@@ -783,25 +783,25 @@ impl Server {
                 Method::POST => {
                     let body = req.into_body().collect().await?.to_bytes();
                     if body.len() > 64 * 1024 {
-                        DuckFsErrorCode::InvalidTask.respond(res);
+                        DuckMediaErrorCode::InvalidTask.respond(res);
                         return Ok(());
                     }
                     let input: TaskRequest = match serde_json::from_slice(&body) {
                         Ok(input) => input,
                         Err(_) => {
-                            DuckFsErrorCode::InvalidTask.respond(res);
+                            DuckMediaErrorCode::InvalidTask.respond(res);
                             return Ok(());
                         }
                     };
                     self.create_task(input, user, res).await?;
                 }
-                _ => DuckFsErrorCode::MethodNotAllowed.respond(res),
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
             },
             (Some(id_part), None) => {
                 let id = match parse_task_id(id_part) {
                     Some(id) => id,
                     None => {
-                        DuckFsErrorCode::InvalidTask.respond(res);
+                        DuckMediaErrorCode::InvalidTask.respond(res);
                         return Ok(());
                     }
                 };
@@ -815,30 +815,30 @@ impl Server {
                             Some(task) => {
                                 respond_json(res, StatusCode::OK, &task.snapshot(), head_only)?;
                             }
-                            None => DuckFsErrorCode::TaskNotFound.respond(res),
+                            None => DuckMediaErrorCode::TaskNotFound.respond(res),
                         }
                     }
                     Method::DELETE => {
                         self.cancel_task(id, user.as_deref(), res)?;
                     }
-                    _ => DuckFsErrorCode::MethodNotAllowed.respond(res),
+                    _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
                 }
             }
             (Some(id_part), Some("cancel")) => {
                 if method != Method::POST && method != Method::DELETE {
-                    DuckFsErrorCode::MethodNotAllowed.respond(res);
+                    DuckMediaErrorCode::MethodNotAllowed.respond(res);
                     return Ok(());
                 }
                 let id = match parse_task_id(id_part) {
                     Some(id) => id,
                     None => {
-                        DuckFsErrorCode::InvalidTask.respond(res);
+                        DuckMediaErrorCode::InvalidTask.respond(res);
                         return Ok(());
                     }
                 };
                 self.cancel_task(id, user.as_deref(), res)?;
             }
-            _ => DuckFsErrorCode::InvalidPath.respond(res),
+            _ => DuckMediaErrorCode::InvalidPath.respond(res),
         }
         Ok(())
     }
@@ -850,17 +850,17 @@ impl Server {
         res: &mut Response,
     ) -> Result<()> {
         if input.action != TaskAction::Info && !self.args.allow_upload {
-            DuckFsErrorCode::UploadDisabled.respond(res);
+            DuckMediaErrorCode::UploadDisabled.respond(res);
             return Ok(());
         }
         if input.action == TaskAction::Move && !self.args.allow_delete {
-            DuckFsErrorCode::DeleteDisabled.respond(res);
+            DuckMediaErrorCode::DeleteDisabled.respond(res);
             return Ok(());
         }
         let source_rel = match self.resolve_task_path(&input.source) {
             Some(path) => path,
             None => {
-                DuckFsErrorCode::InvalidPath.respond(res);
+                DuckMediaErrorCode::InvalidPath.respond(res);
                 return Ok(());
             }
         };
@@ -871,7 +871,7 @@ impl Server {
             match self.resolve_task_path(&input.destination) {
                 Some(path) => path,
                 None => {
-                    DuckFsErrorCode::InvalidDestination.respond(res);
+                    DuckMediaErrorCode::InvalidDestination.respond(res);
                     return Ok(());
                 }
             }
@@ -879,13 +879,13 @@ impl Server {
         let (Some(source_abs), Some(dest_abs)) =
             (self.join_path(&source_rel), self.join_path(&dest_rel))
         else {
-            DuckFsErrorCode::InvalidDestination.respond(res);
+            DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         };
         if input.action != TaskAction::Info
             && (source_abs.starts_with(&dest_abs) || dest_abs.starts_with(&source_abs))
         {
-            DuckFsErrorCode::InvalidTask.respond_with(
+            DuckMediaErrorCode::InvalidTask.respond_with(
                 res,
                 "Invalid Task Request: source and destination must not overlap",
             );
@@ -899,11 +899,11 @@ impl Server {
             }
         };
         if self.guard_root_contained(&source_abs).await {
-            DuckFsErrorCode::InvalidPath.respond(res);
+            DuckMediaErrorCode::InvalidPath.respond(res);
             return Ok(());
         }
         if self.guard_root_contained(&dest_abs).await {
-            DuckFsErrorCode::InvalidDestination.respond(res);
+            DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         }
         let source_method = match input.action {
@@ -922,14 +922,14 @@ impl Server {
             )
             .await
         else {
-            DuckFsErrorCode::Forbidden.respond(res);
+            DuckMediaErrorCode::Forbidden.respond(res);
             return Ok(());
         };
         if input.action == TaskAction::Move
             && meta.is_dir()
             && source_access.has_stricter_descendant(AccessPerm::ReadWrite)
         {
-            DuckFsErrorCode::ReadonlyDescendant.respond(res);
+            DuckMediaErrorCode::ReadonlyDescendant.respond(res);
             return Ok(());
         }
         if input.action != TaskAction::Info {
@@ -944,7 +944,7 @@ impl Server {
                 )
                 .await
             else {
-                DuckFsErrorCode::Forbidden.respond(res);
+                DuckMediaErrorCode::Forbidden.respond(res);
                 return Ok(());
             };
             if let Ok(dest_meta) = fs::symlink_metadata(&dest_abs).await {
@@ -952,12 +952,12 @@ impl Server {
                     && input.conflict != ConflictPolicy::Skip
                     && !self.args.allow_delete
                 {
-                    DuckFsErrorCode::DeleteDisabled.respond(res);
+                    DuckMediaErrorCode::DeleteDisabled.respond(res);
                     return Ok(());
                 }
                 if dest_meta.is_dir() && dest_access.has_stricter_descendant(AccessPerm::ReadWrite)
                 {
-                    DuckFsErrorCode::ReadonlyDescendant.respond(res);
+                    DuckMediaErrorCode::ReadonlyDescendant.respond(res);
                     return Ok(());
                 }
             }
@@ -967,7 +967,7 @@ impl Server {
             && source_abs.parent() != dest_abs.parent()
             && contains_symlink(&source_abs).await
         {
-            DuckFsErrorCode::Forbidden.respond_with(
+            DuckMediaErrorCode::Forbidden.respond_with(
                 res,
                 "Forbidden: cannot move symlinks when access rules are enabled",
             );
@@ -985,7 +985,7 @@ impl Server {
             serve_root: self.args.serve_path.clone(),
         };
         let Some(task) = self.tasks.create(spec) else {
-            DuckFsErrorCode::TooManyTasks.respond(res);
+            DuckMediaErrorCode::TooManyTasks.respond(res);
             return Ok(());
         };
         respond_json(res, StatusCode::CREATED, &task.snapshot(), false)
@@ -993,7 +993,7 @@ impl Server {
 
     fn cancel_task(&self, id: u64, user: Option<&str>, res: &mut Response) -> Result<()> {
         let Some(task) = self.tasks.get(id).filter(|task| task.is_owned_by(user)) else {
-            DuckFsErrorCode::TaskNotFound.respond(res);
+            DuckMediaErrorCode::TaskNotFound.respond(res);
             return Ok(());
         };
         task.cancel();
@@ -1165,7 +1165,7 @@ impl Server {
             {
                 Ok(paths) => paths,
                 Err(_) => {
-                    DuckFsErrorCode::InternalError.respond(res);
+                    DuckMediaErrorCode::InternalError.respond(res);
                     return Ok(());
                 }
             }
@@ -1859,7 +1859,7 @@ impl Server {
                 Some(0) => 0,
                 Some(1) => 1,
                 _ => {
-                    DuckFsErrorCode::InvalidDepth.respond(res);
+                    DuckMediaErrorCode::InvalidDepth.respond(res);
                     return Ok(());
                 }
             },
@@ -1876,7 +1876,7 @@ impl Server {
             {
                 Ok(child) => paths.extend(child),
                 Err(_) => {
-                    DuckFsErrorCode::InternalError.respond(res);
+                    DuckMediaErrorCode::InternalError.respond(res);
                     return Ok(());
                 }
             }
@@ -1917,12 +1917,12 @@ impl Server {
 
         let meta = fs::symlink_metadata(path).await?;
         if meta.is_dir() {
-            DuckFsErrorCode::IsADirectory.respond(res);
+            DuckMediaErrorCode::IsADirectory.respond(res);
             return Ok(());
         }
 
         if self.guard_root_contained(&dest).await {
-            DuckFsErrorCode::InvalidDestination.respond(res);
+            DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         }
 
@@ -1933,11 +1933,11 @@ impl Server {
             .unwrap_or(true);
         if fs::symlink_metadata(&dest).await.is_ok() {
             if !overwrite {
-                DuckFsErrorCode::DestinationExists.respond(res);
+                DuckMediaErrorCode::DestinationExists.respond(res);
                 return Ok(());
             }
             if !self.args.allow_delete {
-                DuckFsErrorCode::DeleteDisabled.respond(res);
+                DuckMediaErrorCode::DeleteDisabled.respond(res);
                 return Ok(());
             }
         }
@@ -1969,7 +1969,7 @@ impl Server {
             && path.parent() != dest.parent()
             && contains_symlink(path).await
         {
-            DuckFsErrorCode::Forbidden.respond_with(
+            DuckMediaErrorCode::Forbidden.respond_with(
                 res,
                 "Forbidden: cannot move symlinks when access rules are enabled",
             );
@@ -1977,7 +1977,7 @@ impl Server {
         }
 
         if self.guard_root_contained(&dest).await {
-            DuckFsErrorCode::InvalidDestination.respond(res);
+            DuckMediaErrorCode::InvalidDestination.respond(res);
             return Ok(());
         }
 
@@ -1987,7 +1987,7 @@ impl Server {
             .map(|v| v.as_bytes() != b"F")
             .unwrap_or(true);
         if fs::symlink_metadata(&dest).await.is_ok() && !overwrite {
-            DuckFsErrorCode::DestinationExists.respond(res);
+            DuckMediaErrorCode::DestinationExists.respond(res);
             return Ok(());
         }
 
@@ -2182,7 +2182,7 @@ impl Server {
         {
             Some(dest) => dest,
             None => {
-                DuckFsErrorCode::InvalidDestination.respond(res);
+                DuckMediaErrorCode::InvalidDestination.respond(res);
                 return None;
             }
         };
@@ -2206,7 +2206,7 @@ impl Server {
         match guard {
             (_, Some(_), _, _) => {}
             _ => {
-                DuckFsErrorCode::Forbidden.respond(res);
+                DuckMediaErrorCode::Forbidden.respond(res);
                 return None;
             }
         };
@@ -2214,7 +2214,7 @@ impl Server {
         let dest = match self.join_path(&dest_path) {
             Some(dest) => dest,
             None => {
-                DuckFsErrorCode::InvalidDestination.respond(res);
+                DuckMediaErrorCode::InvalidDestination.respond(res);
                 return None;
             }
         };
@@ -2774,7 +2774,7 @@ async fn contains_symlink(path: &Path) -> bool {
 
 fn add_cors(res: &mut Response) {
     // A wildcard origin cannot be combined with credentialed requests, so the
-    // credentials header is deliberately omitted. duck-fs authenticates with
+    // credentials header is deliberately omitted. duck-media authenticates with
     // Basic/Digest rather than cookies, and CORS stays as permissive as
     // possible for every other request.
     res.headers_mut()
@@ -2956,7 +2956,7 @@ fn check_preconditions(
             false
         }
         Precondition::Failed => {
-            DuckFsErrorCode::PreconditionFailed.respond(res);
+            DuckMediaErrorCode::PreconditionFailed.respond(res);
             false
         }
     }

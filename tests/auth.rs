@@ -109,7 +109,7 @@ fn auth_hashed_password(
     {
         assert_eq!(
             err.to_string(),
-            r#"Missing "realm" in header: Basic realm="DUCK-FS""#
+            r#"Missing "realm" in header: Basic realm="DUCK-MEDIA""#
         );
     }
     let resp = fetch!(b"PUT", &url)
@@ -665,7 +665,7 @@ fn auth_alias_webdav_destination(
 /// On Windows an NTFS data stream suffix (`file.txt::$DATA`) names the same
 /// data as `file.txt`, and so must be authorized as it.
 ///
-/// A trailing dot is *not* covered here: duck-fs canonicalizes the served path to
+/// A trailing dot is *not* covered here: duck-media canonicalizes the served path to
 /// a verbatim (`\\?\`) form, under which `file.txt.` is a distinct file rather
 /// than an alias of `file.txt` (matching the discovery report).
 #[cfg(windows)]
@@ -835,7 +835,7 @@ fn token_auth_rejects(#[with(&["-a", "user:pass@/"])] server: TestServer) -> Res
 
 fn error_code(resp: &reqwest::blocking::Response) -> Option<&str> {
     resp.headers()
-        .get("x-duck-fs-error-code")
+        .get("x-duck-media-error-code")
         .and_then(|v| v.to_str().ok())
 }
 

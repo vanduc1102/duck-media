@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[allow(dead_code)]
 pub type Error = Box<dyn std::error::Error>;
 
-// A picked port has to be released before duck-fs can bind it, so two
+// A picked port has to be released before duck-media can bind it, so two
 // tests can pick the same port in that window (see #726). Ports are therefore
 // registered here from the moment they are picked until the server using them
 // has exited, and picking a port skips the ones already registered. The list
@@ -21,7 +21,7 @@ pub type Error = Box<dyn std::error::Error>;
 // Picked ports also stay below the OS ephemeral ranges (49152+ on
 // Windows/macOS, 32768+ on Linux): an ephemeral port picked for a test
 // server can be handed to another test's client connection in the window
-// before duck-fs binds it, failing startup with "address already in use".
+// before duck-media binds it, failing startup with "address already in use".
 #[allow(dead_code)]
 static RESERVED_PORTS: Mutex<Vec<u16>> = Mutex::new(Vec::new());
 #[allow(dead_code)]
@@ -186,7 +186,7 @@ pub fn port() -> Port {
     Port::reserve()
 }
 
-/// Run duck-fs as a server; Start with a temporary directory, a free port and some
+/// Run duck-media as a server; Start with a temporary directory, a free port and some
 /// optional arguments then wait for a while for the server setup to complete.
 #[fixture]
 #[allow(dead_code)]

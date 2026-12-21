@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.0] - 2026-12-21
+
+### Breaking changes
+
+- Renamed the project and binary from `duck-fs` to `duck-media`, including environment variables (`DUCK_MEDIA_*`), reserved endpoints (`__duck-media__/health`, `__duck-media__/tasks`, `__duck-media__/version`, `__duck-media__/upgrade`), the error header (`x-duck-media-error-code`), and the auth realm (`DUCK-MEDIA`). The Docker image, systemd unit (`scripts/duck-media.service`), and release asset names follow the new name. Old names are no longer recognised.
+- Reset the version to `1.0.0`: duck-media is a new product line superseding the duck-fs 1.0.x releases below (this entry redefines `1.0.0`; the historical duck-fs 1.0.0 entry further down is annotated accordingly).
+
 ## [1.0.14] - 2026-12-21
 
 ### Bug Fixes
@@ -110,7 +117,7 @@ All notable changes to this project will be documented in this file.
 - Added systemd daemon installation and management instructions for Linux servers.
 - Added a `scripts/duck-fs.service` unit file.
 
-## [1.0.0] - 2026-12-18
+## [1.0.0] - 2026-12-18 (duck-fs)
 
 ### Highlights
 

@@ -72,7 +72,7 @@ fn cleanup_requires_allow_delete(server: TestServer) -> Result<(), Error> {
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
     assert_eq!(
         resp.headers()
-            .get("x-duck-fs-error-code")
+            .get("x-duck-media-error-code")
             .and_then(|v| v.to_str().ok()),
         Some("delete-disabled")
     );
@@ -86,7 +86,7 @@ fn cleanup_rejects_invalid_kinds(#[with(&["-A"])] server: TestServer) -> Result<
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         resp.headers()
-            .get("x-duck-fs-error-code")
+            .get("x-duck-media-error-code")
             .and_then(|v| v.to_str().ok()),
         Some("invalid-cleanup")
     );

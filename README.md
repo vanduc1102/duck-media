@@ -1,21 +1,21 @@
-# duck-fs
+# duck-media
 
-[![CI](https://github.com/vanduc1102/duck-fs/actions/workflows/ci.yaml/badge.svg)](https://github.com/vanduc1102/duck-fs/actions/workflows/ci.yaml)
-[![Crates](https://img.shields.io/crates/v/duck-fs.svg)](https://crates.io/crates/duck-fs)
-[![Docker Pulls](https://img.shields.io/docker/pulls/vanduc1102/duck-fs)](https://hub.docker.com/r/vanduc1102/duck-fs)
+[![CI](https://github.com/vanduc1102/duck-media/actions/workflows/ci.yaml/badge.svg)](https://github.com/vanduc1102/duck-media/actions/workflows/ci.yaml)
+[![Crates](https://img.shields.io/crates/v/duck-media.svg)](https://crates.io/crates/duck-media)
+[![Docker Pulls](https://img.shields.io/docker/pulls/vanduc1102/duck-media)](https://hub.docker.com/r/vanduc1102/duck-media)
 
-duck-fs is a distinctive utility file server that supports static serving, uploading, searching, accessing control, webdav...
+duck-media is a distinctive utility file server that supports static serving, uploading, searching, accessing control, webdav...
 
 ## Screenshots
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/main-view.jpg" width="280" alt="duck-fs folder view with list layout and action icons"><br><sub>Folder view</sub></td>
-    <td align="center"><img src="docs/screenshots/paste-conflicts.jpg" width="280" alt="duck-fs paste conflict resolution dialog"><br><sub>Paste conflict resolution</sub></td>
+    <td align="center"><img src="docs/screenshots/main-view.jpg" width="280" alt="duck-media folder view with list layout and action icons"><br><sub>Folder view</sub></td>
+    <td align="center"><img src="docs/screenshots/paste-conflicts.jpg" width="280" alt="duck-media paste conflict resolution dialog"><br><sub>Paste conflict resolution</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/task-status-bar.jpg" width="280" alt="duck-fs folder view with background task status bar"><br><sub>Background task status bar</sub></td>
-    <td align="center"><img src="docs/screenshots/background-tasks-panel.jpg" width="280" alt="duck-fs background tasks panel"><br><sub>Background tasks panel</sub></td>
+    <td align="center"><img src="docs/screenshots/task-status-bar.jpg" width="280" alt="duck-media folder view with background task status bar"><br><sub>Background task status bar</sub></td>
+    <td align="center"><img src="docs/screenshots/background-tasks-panel.jpg" width="280" alt="duck-media background tasks panel"><br><sub>Background tasks panel</sub></td>
   </tr>
 </table>
 
@@ -38,45 +38,45 @@ duck-fs is a distinctive utility file server that supports static serving, uploa
 Install the prebuilt Linux binary directly from GitHub Releases:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-fs/main/scripts/install-linux.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh | sudo bash
 ```
 
-See the [Linux installation guide](docs/linux-install.md) for manual downloads, ARM targets, running duck-fs as a systemd daemon, release publishing, and building from source.
+See the [Linux installation guide](docs/linux-install.md) for manual downloads, ARM targets, running duck-media as a systemd daemon, release publishing, and building from source.
 
 ### With cargo
 
 ```sh
-cargo install duck-fs
+cargo install duck-media
 ```
 
 Install directly from the public GitHub repository:
 
 ```sh
-cargo install --git https://github.com/vanduc1102/duck-fs --locked --force
+cargo install --git https://github.com/vanduc1102/duck-media --locked --force
 ```
 
 ### With docker
 
 ```
-docker run -v `pwd`:/data -p 5000:5000 --rm vanduc1102/duck-fs /data -A
+docker run -v `pwd`:/data -p 5000:5000 --rm vanduc1102/duck-media /data -A
 ```
 
 ### With [Homebrew](https://brew.sh)
 
 ```
-brew install duck-fs
+brew install duck-media
 ```
 
 ### Binaries on macOS, Linux, Windows
 
-Download from [Github Releases](https://github.com/vanduc1102/duck-fs/releases), unzip and add duck-fs to your $PATH.
+Download from [Github Releases](https://github.com/vanduc1102/duck-media/releases), unzip and add duck-media to your $PATH.
 
 ## CLI
 
 ```
-duck-fs is a distinctive utility file server - https://github.com/vanduc1102/duck-fs
+duck-media is a distinctive utility file server - https://github.com/vanduc1102/duck-media
 
-Usage: duck-fs [OPTIONS] [serve-path]
+Usage: duck-media [OPTIONS] [serve-path]
 
 Arguments:
   [serve-path]  Specific path to serve [default: .]
@@ -115,67 +115,67 @@ Options:
 Serve current working directory in read-only mode
 
 ```
-duck-fs
+duck-media
 ```
 
 Allow all operations like upload/delete/search/create/edit...
 
 ```
-duck-fs -A
+duck-media -A
 ```
 
 Only allow upload operation
 
 ```
-duck-fs --allow-upload
+duck-media --allow-upload
 ```
 
 Serve a specific directory
 
 ```
-duck-fs Downloads
+duck-media Downloads
 ```
 
 Serve a single file
 
 ```
-duck-fs linux-distro.iso
+duck-media linux-distro.iso
 ```
 
 Serve a single-page application like react/vue
 
 ```
-duck-fs --render-spa
+duck-media --render-spa
 ```
 
 Serve a static website with index.html
 
 ```
-duck-fs --render-index
+duck-media --render-index
 ```
 
 Require username/password
 
 ```
-duck-fs -a admin:123@/:rw
+duck-media -a admin:123@/:rw
 ```
 
 Listen on specific host:ip
 
 ```
-duck-fs -b 127.0.0.1 -p 80
+duck-media -b 127.0.0.1 -p 80
 ```
 
 Listen on unix socket
 
 ```
-duck-fs -b /tmp/duck-fs.socket
+duck-media -b /tmp/duck-media.socket
 ```
 
 Use https
 
 ```
-duck-fs --tls-cert my.crt --tls-key my.key
+duck-media --tls-cert my.crt --tls-key my.key
 ```
 
 ## API
@@ -249,7 +249,7 @@ dd skip=$upload_offset if=file status=none ibs=1 | \
 Health checks
 
 ```sh
-curl http://127.0.0.1:5000/__duck-fs__/health
+curl http://127.0.0.1:5000/__duck-media__/health
 ```
 
 <details>
@@ -257,11 +257,11 @@ curl http://127.0.0.1:5000/__duck-fs__/health
 
 ### Access Control
 
-duck-fs supports account based access control. You can control who can do what on which path with `--auth`/`-a`.
+duck-media supports account based access control. You can control who can do what on which path with `--auth`/`-a`.
 
 ```
-duck-fs -a admin:admin@/:rw -a guest:guest@/
-duck-fs -a user:pass@/:rw,/dir1 -a @/
+duck-media -a admin:admin@/:rw -a guest:guest@/
+duck-media -a user:pass@/:rw,/dir1 -a @/
 ```
 
 1. Use `@` to separate the account and paths. No account means anonymous user.
@@ -276,13 +276,13 @@ duck-fs -a user:pass@/:rw,/dir1 -a @/
 
 Recursive operations respect nested rules: deleting or moving a directory is refused when its subtree contains a path with stricter permissions. An account with `:rw` on `/` can therefore not remove or relocate a child that is restricted to `:ro` through `DELETE /` or a directory `MOVE`. Such a refusal returns `403 Forbidden` with `X-Duck-Fs-Error-Code: readonly-descendant`; a plain permission denial returns `X-Duck-Fs-Error-Code: forbidden`.
 
-**Auth permissions are restricted by duck-fs global permissions.** If duck-fs does not enable upload permissions via `--allow-upload`, then the account will not have upload permissions even if it is granted `read-write`(`:rw`) permissions.
+**Auth permissions are restricted by duck-media global permissions.** If duck-media does not enable upload permissions via `--allow-upload`, then the account will not have upload permissions even if it is granted `read-write`(`:rw`) permissions.
 
 Permissions are evaluated against both the request path and the canonical path it resolves to through symbolic links; a link cannot grant more access than its target. See [SECURITY.md](SECURITY.md) for the detailed rules.
 
 #### Hashed Password
 
-duck-fs supports the use of sha-512 hashed password.
+duck-media supports the use of sha-512 hashed password.
 
 Create hashed password:
 
@@ -294,36 +294,36 @@ $6$tWMB51u6Kb2ui3wd$5gVHP92V9kZcMwQeKTjyTRgySsYJu471Jb1I6iHQ8iZ6s07GgCIO69KcPBRu
 Use hashed password:
 
 ```sh
-duck-fs -a 'admin:$6$tWMB51u6Kb2ui3wd$5gVHP92V9kZcMwQeKTjyTRgySsYJu471Jb1I6iHQ8iZ6s07GgCIO69KcPBRuwPE5tDq05xMAzye0NxVKuJdYs/@/:rw'
+duck-media -a 'admin:$6$tWMB51u6Kb2ui3wd$5gVHP92V9kZcMwQeKTjyTRgySsYJu471Jb1I6iHQ8iZ6s07GgCIO69KcPBRuwPE5tDq05xMAzye0NxVKuJdYs/@/:rw'
 ```
 
 > The hashed password contains `$6`, which can expand to a variable in some shells, so you have to use **single quotes** to wrap it.
 
 Two important things for hashed passwords:
 
-1. duck-fs only supports sha-512 hashed passwords, so ensure that the password string always starts with `$6$`.
+1. duck-media only supports sha-512 hashed passwords, so ensure that the password string always starts with `$6$`.
 2. Digest authentication does not function properly with hashed passwords.
 
 ### Hide Paths
 
-duck-fs supports hiding paths from directory listings via option `--hidden <glob>,...`.
+duck-media supports hiding paths from directory listings via option `--hidden <glob>,...`.
 
 ```
-duck-fs --hidden .git,.DS_Store,tmp
+duck-media --hidden .git,.DS_Store,tmp
 ```
 
 > The glob used in --hidden only matches file and directory names, not paths. So `--hidden dir1/file` is invalid.
 
 ```sh
-duck-fs --hidden '.*'                          # hidden dotfiles
-duck-fs --hidden '*/'                          # hidden all folders
-duck-fs --hidden '*.log,*.lock'                # hidden by exts
-duck-fs --hidden '*.log' --hidden '*.lock'
+duck-media --hidden '.*'                          # hidden dotfiles
+duck-media --hidden '*/'                          # hidden all folders
+duck-media --hidden '*.log,*.lock'                # hidden by exts
+duck-media --hidden '*.log' --hidden '*.lock'
 ```
 
 ### Log Format
 
-duck-fs supports customize http log format with option `--log-format`.
+duck-media supports customize http log format with option `--log-format`.
 
 The log format can use following variables.
 
@@ -344,7 +344,7 @@ The default log format is `'$time_iso8601 $log_level - $remote_addr "$request" $
 A json log format is also supported.
 
 ```
-duck-fs --log-format '{"time":"$time_local","addr":"$remote_addr","uri":"$request_uri", "method":"$request_method","status":$status}'
+duck-media --log-format '{"time":"$time_local","addr":"$remote_addr","uri":"$request_uri", "method":"$request_method","status":$status}'
 
 {"time":"2022-08-06T06:59:31+08:00","addr":"127.0.0.1","uri":"/", "method":"GET","status":200}
 ```
@@ -352,13 +352,13 @@ duck-fs --log-format '{"time":"$time_local","addr":"$remote_addr","uri":"$reques
 Disable http log
 
 ```
-duck-fs --log-format=''
+duck-media --log-format=''
 ```
 
 Log user-agent
 
 ```
-duck-fs --log-format '$remote_addr "$request" $status $http_user_agent'
+duck-media --log-format '$remote_addr "$request" $status $http_user_agent'
 ```
 
 ```
@@ -368,7 +368,7 @@ duck-fs --log-format '$remote_addr "$request" $status $http_user_agent'
 Log remote-user
 
 ```
-duck-fs --log-format '$remote_addr $remote_user "$request" $status' -a /@admin:admin -a /folder1@user1:pass1
+duck-media --log-format '$remote_addr $remote_user "$request" $status' -a /@admin:admin -a /folder1@user1:pass1
 ```
 
 ```
@@ -377,33 +377,33 @@ duck-fs --log-format '$remote_addr $remote_user "$request" $status' -a /@admin:a
 
 ## Environment variables
 
-All options can be set using environment variables prefixed with `DUCK_FS_`.
+All options can be set using environment variables prefixed with `DUCK_MEDIA_`.
 
 ```
-[serve-path]                DUCK_FS_SERVE_PATH="."
-    --config <file>         DUCK_FS_CONFIG=config.yaml
--b, --bind <addrs>          DUCK_FS_BIND=0.0.0.0
--p, --port <port>           DUCK_FS_PORT=5000
-    --path-prefix <path>    DUCK_FS_PATH_PREFIX=/duck-fs
-    --hidden <value>        DUCK_FS_HIDDEN=tmp,*.log,*.lock
--a, --auth <rules>          DUCK_FS_AUTH="admin:admin@/:rw|@/"
--A, --allow-all             DUCK_FS_ALLOW_ALL=true
-    --allow-upload          DUCK_FS_ALLOW_UPLOAD=true
-    --allow-delete          DUCK_FS_ALLOW_DELETE=true
-    --allow-search          DUCK_FS_ALLOW_SEARCH=true
-    --allow-symlink         DUCK_FS_ALLOW_SYMLINK=true
-    --allow-archive         DUCK_FS_ALLOW_ARCHIVE=true
-    --allow-hash            DUCK_FS_ALLOW_HASH=true
-    --enable-cors           DUCK_FS_ENABLE_CORS=true
-    --render-index          DUCK_FS_RENDER_INDEX=true
-    --render-try-index      DUCK_FS_RENDER_TRY_INDEX=true
-    --render-spa            DUCK_FS_RENDER_SPA=true
-    --assets <path>         DUCK_FS_ASSETS=./assets
-    --log-format <format>   DUCK_FS_LOG_FORMAT=""
-    --log-file <file>       DUCK_FS_LOG_FILE=./duck-fs.log
-    --compress <compress>   DUCK_FS_COMPRESS=low
-    --tls-cert <path>       DUCK_FS_TLS_CERT=cert.pem
-    --tls-key <path>        DUCK_FS_TLS_KEY=key.pem
+[serve-path]                DUCK_MEDIA_SERVE_PATH="."
+    --config <file>         DUCK_MEDIA_CONFIG=config.yaml
+-b, --bind <addrs>          DUCK_MEDIA_BIND=0.0.0.0
+-p, --port <port>           DUCK_MEDIA_PORT=5000
+    --path-prefix <path>    DUCK_MEDIA_PATH_PREFIX=/duck-media
+    --hidden <value>        DUCK_MEDIA_HIDDEN=tmp,*.log,*.lock
+-a, --auth <rules>          DUCK_MEDIA_AUTH="admin:admin@/:rw|@/"
+-A, --allow-all             DUCK_MEDIA_ALLOW_ALL=true
+    --allow-upload          DUCK_MEDIA_ALLOW_UPLOAD=true
+    --allow-delete          DUCK_MEDIA_ALLOW_DELETE=true
+    --allow-search          DUCK_MEDIA_ALLOW_SEARCH=true
+    --allow-symlink         DUCK_MEDIA_ALLOW_SYMLINK=true
+    --allow-archive         DUCK_MEDIA_ALLOW_ARCHIVE=true
+    --allow-hash            DUCK_MEDIA_ALLOW_HASH=true
+    --enable-cors           DUCK_MEDIA_ENABLE_CORS=true
+    --render-index          DUCK_MEDIA_RENDER_INDEX=true
+    --render-try-index      DUCK_MEDIA_RENDER_TRY_INDEX=true
+    --render-spa            DUCK_MEDIA_RENDER_SPA=true
+    --assets <path>         DUCK_MEDIA_ASSETS=./assets
+    --log-format <format>   DUCK_MEDIA_LOG_FORMAT=""
+    --log-file <file>       DUCK_MEDIA_LOG_FILE=./duck-media.log
+    --compress <compress>   DUCK_MEDIA_COMPRESS=low
+    --tls-cert <path>       DUCK_MEDIA_TLS_CERT=cert.pem
+    --tls-key <path>        DUCK_MEDIA_TLS_KEY=key.pem
 ```
 
 ## Configuration File
@@ -416,7 +416,7 @@ The following are the configuration items:
 serve-path: "."
 bind: 0.0.0.0
 port: 5000
-path-prefix: /duck-fs
+path-prefix: /duck-media
 hidden:
   - tmp
   - "*.log"
@@ -438,7 +438,7 @@ render-try-index: true
 render-spa: true
 assets: ./assets/
 log-format: '$remote_addr "$request" $status $http_user_agent'
-log-file: ./duck-fs.log
+log-file: ./duck-media.log
 compress: low
 tls-cert: tests/data/cert.pem
 tls-key: tests/data/key_pkcs1.pem
@@ -446,13 +446,13 @@ tls-key: tests/data/key_pkcs1.pem
 
 ### Customize UI
 
-duck-fs allows users to customize the UI with your own assets.
+duck-media allows users to customize the UI with your own assets.
 
 ```
-duck-fs --assets my-assets-dir/
+duck-media --assets my-assets-dir/
 ```
 
-> If you only need to make slight adjustments to the current UI, you copy duck-fs's [assets](https://github.com/vanduc1102/duck-fs/tree/main/assets) directory and modify it accordingly. The current UI doesn't use any frameworks, just plain HTML/JS/CSS. As long as you have some basic knowledge of web development, it shouldn't be difficult to modify.
+> If you only need to make slight adjustments to the current UI, you copy duck-media's [assets](https://github.com/vanduc1102/duck-media/tree/main/assets) directory and modify it accordingly. The current UI doesn't use any frameworks, just plain HTML/JS/CSS. As long as you have some basic knowledge of web development, it shouldn't be difficult to modify.
 
 Your assets folder must contains a `index.html` file.
 
@@ -492,8 +492,8 @@ Formatting and lint configuration lives in `rustfmt.toml`, `clippy.toml`, `.edit
 
 ## License
 
-Copyright (c) 2022-2024 duck-fs-developers.
+Copyright (c) 2022-2024 duck-media-developers.
 
-duck-fs is made available under the terms of either the MIT License or the Apache License 2.0, at your option.
+duck-media is made available under the terms of either the MIT License or the Apache License 2.0, at your option.
 
 See the LICENSE-APACHE and LICENSE-MIT files for license details.

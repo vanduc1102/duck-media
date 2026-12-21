@@ -2,13 +2,13 @@
 
 ## Supported Versions
 
-The latest release of _duck-fs_ is supported. The fixes for any security issues found will be included
+The latest release of _duck-media_ is supported. The fixes for any security issues found will be included
 in the next release.
 
 ## Reporting a Vulnerability
 
-Please [use _duck-fs_'s security advisory reporting tool provided by
-GitHub](https://github.com/vanduc1102/duck-fs/security/advisories/new) to report security issues.
+Please [use _duck-media_'s security advisory reporting tool provided by
+GitHub](https://github.com/vanduc1102/duck-media/security/advisories/new) to report security issues.
 
 We strive to fix security issues as quickly as possible. Across the industry, often the developers'
 slowness in developing and releasing a fix is the biggest delay in the process; we take pride in
@@ -55,27 +55,27 @@ name grants no access — reads and writes still return `401`/`403` without cred
 `--enable-cors` is an explicit opt-in that lets every origin call the API. Responses carry
 `Access-Control-Allow-Origin: *`, wildcard methods and exposed headers, and allow `Authorization`, so
 any web page can list, download, upload, or delete content whenever the corresponding global
-permissions are enabled. _duck-fs_ uses HTTP Basic/Digest rather than cookies, so a page can only act
+permissions are enabled. _duck-media_ uses HTTP Basic/Digest rather than cookies, so a page can only act
 with credentials it already knows. There is no origin allowlist: the flag always applies to every
 origin. This is the purpose of the flag, not a bypass of the server's permissions.
 
 Enabling it exposes the API to any website. Use `--auth` for sensitive content, and avoid the flag
 on an unauthenticated writable instance that is only meant to be reached locally.
 
-### XSS from files served by duck-fs
+### XSS from files served by duck-media
 
 Files are served inline with their natural content type, including HTML/SVG/XML, so a malicious file
-executes script on _duck-fs_'s origin. This is not handled because _duck-fs_ exists to serve the files it
+executes script on _duck-media_'s origin. This is not handled because _duck-media_ exists to serve the files it
 stores: forcing this active content to download broke opening HTML files from the web UI and was
-reverted. Operators are responsible for not hosting untrusted content and for isolating _duck-fs_ on
+reverted. Operators are responsible for not hosting untrusted content and for isolating _duck-media_ on
 its own origin.
 
 ### Path authorization and hard links
 
 A hard link is a second directory entry for an existing file. Path canonicalization does not merge
-hard links, so _duck-fs_ cannot tell that two paths refer to the same object. Creating a hard link
-requires local filesystem access, which _duck-fs_ does not provide over HTTP. Treat local write access
-to a served tree as equivalent to the permissions _duck-fs_ grants through that path, not as a trust
+hard links, so _duck-media_ cannot tell that two paths refer to the same object. Creating a hard link
+requires local filesystem access, which _duck-media_ does not provide over HTTP. Treat local write access
+to a served tree as equivalent to the permissions _duck-media_ grants through that path, not as a trust
 boundary between accounts.
 
 ### Share tokens for hashed-password accounts

@@ -6,7 +6,7 @@ use rstest::rstest;
 
 fn error_code(resp: &reqwest::blocking::Response) -> Option<&str> {
     resp.headers()
-        .get("x-duck-fs-error-code")
+        .get("x-duck-media-error-code")
         .and_then(|v| v.to_str().ok())
 }
 

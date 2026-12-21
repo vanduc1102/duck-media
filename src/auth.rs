@@ -17,7 +17,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const REALM: &str = "DUCK-FS";
+const REALM: &str = "DUCK-MEDIA";
 /// How long a Digest nonce is accepted. Expired nonces are answered with
 /// `stale=true` so clients can retry transparently with a fresh nonce.
 const DIGEST_AUTH_TIMEOUT: u32 = 60 * 60; // 1 hour
@@ -1693,9 +1693,9 @@ mod tests {
 
     #[test]
     fn test_to_headermap() {
-        let map = to_headermap(br#"username="user", realm="DUCK-FS", nonce="abc""#).unwrap();
+        let map = to_headermap(br#"username="user", realm="DUCK-MEDIA", nonce="abc""#).unwrap();
         assert_eq!(map.get(b"username".as_ref()), Some(&b"user".as_ref()));
-        assert_eq!(map.get(b"realm".as_ref()), Some(&b"DUCK-FS".as_ref()));
+        assert_eq!(map.get(b"realm".as_ref()), Some(&b"DUCK-MEDIA".as_ref()));
         assert_eq!(map.get(b"nonce".as_ref()), Some(&b"abc".as_ref()));
     }
 

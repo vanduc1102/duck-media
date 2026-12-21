@@ -7,11 +7,11 @@ RUN if [ "$TARGETPLATFORM" = "linux/amd64" ]; then \
     elif [  "$TARGETPLATFORM" = "linux/arm/v7" ]; then \
         TARGET="armv7-unknown-linux-musleabihf"; \
     fi && \
-    wget https://github.com/${REPO}/releases/download/${VER}/duck-fs-${VER}-${TARGET}.tar.gz && \
-    tar -xf duck-fs-${VER}-${TARGET}.tar.gz && \
-    mv duck-fs /bin/
+    wget https://github.com/${REPO}/releases/download/${VER}/duck-media-${VER}-${TARGET}.tar.gz && \
+    tar -xf duck-media-${VER}-${TARGET}.tar.gz && \
+    mv duck-media /bin/
 
 FROM scratch
-COPY --from=builder /bin/duck-fs /bin/duck-fs
+COPY --from=builder /bin/duck-media /bin/duck-media
 STOPSIGNAL SIGINT
-ENTRYPOINT ["/bin/duck-fs"]
+ENTRYPOINT ["/bin/duck-media"]

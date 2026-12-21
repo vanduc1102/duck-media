@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="vanduc1102/duck-fs"
-BIN_NAME="duck-fs"
+REPO="vanduc1102/duck-media"
+BIN_NAME="duck-media"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
-VERSION="${DUCK_FS_VERSION:-}"
+VERSION="${DUCK_MEDIA_VERSION:-}"
 
 usage() {
   cat <<'EOF'
 Usage: install-linux.sh [options]
 
-Download and install a prebuilt duck-fs binary from GitHub Releases.
+Download and install a prebuilt duck-media binary from GitHub Releases.
 
 Options:
-  --version <tag>   Release tag to install, e.g. v1.0.14 (default: latest release)
+  --version <tag>   Release tag to install, e.g. v1.0.0 (default: latest release)
   --dir <path>      Install directory (default: /usr/local/bin or $INSTALL_DIR)
   -h, --help        Show this help
 
 Environment:
   INSTALL_DIR       Default install directory
-  DUCK_FS_VERSION   Default release tag
+  DUCK_MEDIA_VERSION   Default release tag
 
 If no GitHub release is available yet, build from source instead:
-  cargo install --git https://github.com/vanduc1102/duck-fs --locked --force
+  cargo install --git https://github.com/vanduc1102/duck-media --locked --force
 EOF
 }
 
