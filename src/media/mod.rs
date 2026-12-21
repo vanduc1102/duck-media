@@ -1,4 +1,6 @@
 //! Media features: tool detection (initially), then probe/profiles/convert/subtitles.
+// Probe/profile APIs are consumed by the scan task (#6).
+#![allow(dead_code)]
 
 pub mod probe;
 pub mod profiles;
