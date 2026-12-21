@@ -589,10 +589,6 @@ impl TaskManager {
 
 /// Whether this rsync understands `--info=progress2` (rsync 3+).
 fn detect_rsync() -> bool {
-    if cfg!(windows) {
-        // rsync on Windows is unusual and interprets `C:` paths as remote hosts.
-        return false;
-    }
     let output = std::process::Command::new("rsync")
         .arg("--info=progress2")
         .arg("--version")
@@ -1215,29 +1211,6 @@ async fn copy_symlink(task: &Task, src: &Path, dst: &Path) -> Result<()> {
             .await
             .context("failed to copy symlink")??;
     }
-    #[cfg(windows)]
-    {
-        let is_dir = tokio::fs::metadata(src)
-            .await
-            .map(|meta| meta.is_dir())
-            .unwrap_or_default();
-        let dst = dst.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            if is_dir {
-                std::os::windows::fs::symlink_dir(&target, &dst)
-            } else {
-                std::os::windows::fs::symlink_file(&target, &dst)
-            }
-        })
-        .await
-        .context("failed to copy symlink")??;
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (&target, dst);
-        return Err(anyhow!("symlinks are not supported on this platform"));
-    }
-
     task.add_files(1);
     Ok(())
 }
@@ -1258,19 +1231,7 @@ fn percent_of(done: u64, total: u64) -> Option<u8> {
 }
 
 fn is_cross_device(err: &std::io::Error) -> bool {
-    #[cfg(unix)]
-    {
-        err.raw_os_error() == Some(18) // EXDEV
-    }
-    #[cfg(windows)]
-    {
-        err.raw_os_error() == Some(17) // ERROR_NOT_SAME_DEVICE
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = err;
-        false
-    }
+    err.raw_os_error() == Some(18) // EXDEV
 }
 
 fn canceled() -> anyhow::Error {

@@ -42,7 +42,7 @@ git push origin v1.0.0
 
 Pushing a tag matching `v*.*.*` triggers `.github/workflows/release.yaml`, which:
 
-- builds release binaries for Linux ARM64/ARMv7/ARM/x86_64 and macOS/Windows
+- builds release binaries for Linux ARM64/ARMv7/ARM/x86_64 (Linux only)
 - uploads archives to a GitHub Release
 - publishes Docker images when `DOCKERHUB_TOKEN` is configured
 - publishes the crate when `CRATES_IO_API_TOKEN` is configured
