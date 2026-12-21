@@ -1634,17 +1634,17 @@ function runContextMenuAction(action, target) {
     case "compat-check": {
       const file = DATA.paths && DATA.paths[index];
       if (file)
-        checkCompatibility(joinRootPath(DATA.href, file.name)).catch(() => {});
+        openMediaDialog("compat-check", [joinRootPath(DATA.href, file.name)]);
       break;
     }
     case "compat-check-folder": {
       const file = DATA.paths && DATA.paths[index];
       if (file)
-        checkCompatibility(joinRootPath(DATA.href, file.name)).catch(() => {});
+        openMediaDialog("compat-check", [joinRootPath(DATA.href, file.name)]);
       break;
     }
     case "compat-check-current":
-      checkCompatibility(currentFolderPath()).catch(() => {});
+      openMediaDialog("compat-check", [currentFolderPath()]);
       break;
     case "view-last-scan": {
       const file = DATA.paths && DATA.paths[index];
@@ -5266,6 +5266,29 @@ function currentFolderPath() {
   return href === "/" ? "/" : href;
 }
 
+function profileDescription(id) {
+  switch (id) {
+    case "lg-safe":
+      return "MP4/MOV, H.264 or HEVC up to 2160p, AAC/MP3 audio, external .srt subtitles.";
+    case "lg-1080p":
+      return "MP4/MOV, H.264 up to 1080p, AAC/MP3 stereo audio, external .srt subtitles.";
+    case "lg-hevc":
+      return "MP4/MOV, HEVC up to 2160p, AAC/AC3/E-AC3 audio, external .srt subtitles.";
+    case "lg-remux":
+      return "MP4/MOV/MKV, H.264/HEVC/VP9/MPEG4, AAC/MP3/AC3/E-AC3, embedded text subtitles allowed.";
+    case "custom":
+      return "Custom profile loaded from the server's --media-profile-file.";
+    default:
+      return "";
+  }
+}
+
+function updateProfileHint() {
+  const select = document.getElementById("mediaProfileSelect");
+  const hint = document.getElementById("mediaProfileHint");
+  if (select && hint) hint.textContent = profileDescription(select.value);
+}
+
 async function loadMediaProfiles() {
   if (mediaProfilesLoaded) return;
   const select = document.getElementById("mediaProfileSelect");
@@ -5487,15 +5510,17 @@ function openSubtitleFetchReport(task) {
   bootstrap?.Modal.getOrCreateInstance(modalEl)?.show();
 }
 
-function openMediaDialog(kind, sources) {
-  mediaDialogState = { kind, sources };
+function openMediaDialog(kind, sources, options = {}) {
+  mediaDialogState = { kind, sources, profile: options.profile };
   const titles = {
+    "compat-check": "Check compatibility",
     normalize: "Normalize",
     convert: "Convert MKV to MP4",
     subtitles: "Download subtitles",
     "subtitle-fetch": "Download missing subtitles",
   };
   const buttons = {
+    "compat-check": "Check",
     normalize: "Normalize",
     convert: "Convert",
     subtitles: "Download subtitle",
@@ -5522,11 +5547,26 @@ function openMediaDialog(kind, sources) {
   document
     .getElementById("mediaSubtitleRow")
     ?.classList.toggle("hidden", kind !== "subtitles");
+  const replaceSource = document.getElementById("mediaReplaceSource");
+  if (replaceSource) replaceSource.checked = true;
   const results = document.getElementById("mediaSubtitleResults");
   if (results) results.innerHTML = "";
   const status = document.getElementById("mediaStatusText");
   if (status) status.textContent = "";
-  loadMediaProfiles().catch(() => {});
+  loadMediaProfiles()
+    .then(() => {
+      const select = document.getElementById("mediaProfileSelect");
+      if (select) {
+        const wanted =
+          options.profile &&
+          [...select.options].some((o) => o.value === options.profile)
+            ? options.profile
+            : mediaDefaultProfile;
+        select.value = wanted;
+      }
+      updateProfileHint();
+    })
+    .catch(() => {});
   if (kind === "subtitles") loadSubtitleSettings().catch(() => {});
   const modalEl = document.getElementById("mediaModal");
   const modal =
@@ -5674,9 +5714,12 @@ async function mediaDialogPrimary() {
   const { kind, sources } = mediaDialogState;
   const profile = document.getElementById("mediaProfileSelect")?.value;
   try {
-    if (kind === "normalize") {
+    if (kind === "compat-check") {
+      await checkCompatibility(sources[0], profile);
+    } else if (kind === "normalize") {
       const replace =
-        document.getElementById("mediaReplaceSource")?.checked ?? true;
+        document.querySelector('input[name="mediaReplaceMode"]:checked')
+          ?.value !== "keep";
       await normalizeMediaSources(sources, profile, replace);
     } else if (kind === "convert") {
       for (const source of sources) {
@@ -5888,29 +5931,27 @@ function setupMediaUI() {
     ?.addEventListener("click", () => {
       saveSubtitleSettings().catch(() => {});
     });
+  document
+    .getElementById("mediaProfileSelect")
+    ?.addEventListener("change", updateProfileHint);
   const reportBody = document.getElementById("mediaReportBody");
-  reportBody?.addEventListener("click", async (event) => {
+  reportBody?.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-media-normalize]");
     if (!btn) return;
-    btn.disabled = true;
-    await normalizeMediaSources(
-      [btn.dataset.mediaNormalize],
-      mediaReportState?.profile,
-      true,
-    );
+    openMediaDialog("normalize", [btn.dataset.mediaNormalize], {
+      profile: mediaReportState?.profile,
+    });
   });
   document
     .getElementById("mediaReportNormalizeAllBtn")
-    ?.addEventListener("click", async () => {
+    ?.addEventListener("click", () => {
       const entries =
         document.querySelectorAll("[data-media-normalize]");
       const sources = [...entries].map((b) => b.dataset.mediaNormalize);
       if (sources.length) {
-        await normalizeMediaSources(
-          sources,
-          mediaReportState?.profile,
-          true,
-        );
+        openMediaDialog("normalize", sources, {
+          profile: mediaReportState?.profile,
+        });
       }
     });
   document
