@@ -22,6 +22,7 @@ duck-media is a Linux media server manager for your library and TV. It supports 
 ## Features
 
 - Serve static files
+- Media library management: recursively check folders for LG TV compatibility, normalize files to a chosen TV profile, convert MKV to MP4, and download subtitles from OpenSubtitles (see [docs/media.md](docs/media.md))
 - Download folder as zip file
 - Upload files and folders (Drag & Drop)
 - Create/Edit/Search files
@@ -68,7 +69,8 @@ Download the Linux binary from [Github Releases](https://github.com/vanduc1102/d
 ## CLI
 
 ```
-duck-media is a distinctive utility file server - https://github.com/vanduc1102/duck-media
+duck-media is a Linux media server manager for your library and TV -
+https://github.com/vanduc1102/duck-media
 
 Usage: duck-media [OPTIONS] [serve-path]
 
@@ -76,32 +78,53 @@ Arguments:
   [serve-path]  Specific path to serve [default: .]
 
 Options:
-  -c, --config <file>        Specify configuration file
-  -b, --bind <addrs>         Specify bind address or unix socket
-  -p, --port <port>          Specify port to listen on [default: 5000]
-      --path-prefix <path>   Specify a path prefix
-      --hidden <value>       Hide paths from directory listings, e.g. tmp,*.log,*.lock
-  -a, --auth <rules>         Add auth roles, e.g. user:pass@/dir1:rw,/dir2
-  -A, --allow-all            Allow all operations
-      --allow-upload         Allow upload files/folders
-      --allow-delete         Allow delete files/folders
-      --allow-search         Allow search files/folders
-      --allow-symlink        Allow symlink to files/folders outside root directory
-      --allow-archive        Allow download folders as archive file
-      --allow-hash           Allow ?hash query to get file sha256 hash
-      --enable-cors          Enable CORS, sets `Access-Control-Allow-Origin: *`
-      --render-index         Serve index.html when requesting a directory, returns 404 if not found index.html
-      --render-try-index     Serve index.html when requesting a directory, returns directory listing if not found index.html
-      --render-spa           Serve SPA(Single Page Application)
-      --assets <path>        Set the path to the assets directory for overriding the built-in assets
-      --log-format <format>  Customize http log format
-      --log-file <file>      Specify the file to save logs to, other than stdout/stderr
-      --compress <level>     Set zip compress level [default: low] [possible values: none, low, medium, high]
-      --completions <shell>  Print shell completion script for <shell> [possible values: bash, elvish, fish, powershell, zsh]
-      --tls-cert <path>      Path to an SSL/TLS certificate to serve with HTTPS
-      --tls-key <path>       Path to the SSL/TLS certificate's private key
-  -h, --help                 Print help
-  -V, --version              Print version
+  -c, --config <file>                  Specify configuration file
+  -b, --bind <addrs>                   Specify bind address or unix socket
+  -p, --port <port>                    Specify port to listen on [default: 5000]
+      --path-prefix <path>             Specify a path prefix
+      --hidden <value>                 Hide paths from directory listings, e.g. tmp,*.log,*.lock
+  -a, --auth <rules>                   Add auth roles, e.g. user:pass@/dir1:rw,/dir2
+  -A, --allow-all                      Allow all operations
+      --allow-upload                   Allow upload files/folders
+      --allow-delete                   Allow delete files/folders
+      --allow-search                   Allow search files/folders
+      --allow-symlink                  Allow symlink to files/folders outside root directory
+      --allow-archive                  Allow download folders as archive file
+      --allow-hash                     Allow ?hash query to get file sha256 hash
+      --enable-cors                    Enable CORS, sets `Access-Control-Allow-Origin: *`
+      --render-index                   Serve index.html when requesting a directory, returns 404 if
+                                       not found index.html
+      --render-try-index               Serve index.html when requesting a directory, returns
+                                       directory listing if not found index.html
+      --render-spa                     Serve SPA(Single Page Application)
+      --assets <path>                  Set the path to the assets directory for overriding the
+                                       built-in assets
+      --log-format <format>            Customize http log format
+      --log-file <file>                Specify the file to save logs to, other than stdout/stderr
+      --compress <level>               Set zip compress level [default: low] [possible values: none,
+                                       low, medium, high]
+      --allow-media                    Allow media features (compatibility check, normalize,
+                                       convert, subtitles)
+      --media-profile <id>             Default LG TV compatibility profile [default: lg-safe]
+      --media-profile-file <path>      YAML file defining a custom media profile
+      --media-crf <n>                  x264 quality when transcoding video [default: 18]
+      --media-concurrency <n>          ffmpeg jobs running at once [default: 1]
+      --subtitle-languages <langs>     Default subtitle languages, comma-separated [default: vi,en]
+      --opensubtitles-api-key <key>    OpenSubtitles.com API key
+      --opensubtitles-username <user>  OpenSubtitles.com username (for subtitle downloads)
+      --opensubtitles-password <pass>  OpenSubtitles.com password (for subtitle downloads)
+      --data-dir <path>                Data directory for the SQLite database and media tools
+      --tools-dir <path>               Directory holding downloaded media tools
+      --ffmpeg-path <path>             Path to ffmpeg executable
+      --ffprobe-path <path>            Path to ffprobe executable
+      --no-install-tools               Never download missing media tools
+      --mkvmerge-path <path>           Path to mkvmerge executable
+      --completions <shell>            Print shell completion script for <shell> [possible values:
+                                       bash, elvish, fish, powershell, zsh]
+      --tls-cert <path>                Path to an SSL/TLS certificate to serve with HTTPS
+      --tls-key <path>                 Path to the SSL/TLS certificate's private key
+  -h, --help                           Print help
+  -V, --version                        Print version
 ```
 
 ## Examples
@@ -398,6 +421,21 @@ All options can be set using environment variables prefixed with `DUCK_MEDIA_`.
     --compress <compress>   DUCK_MEDIA_COMPRESS=low
     --tls-cert <path>       DUCK_MEDIA_TLS_CERT=cert.pem
     --tls-key <path>        DUCK_MEDIA_TLS_KEY=key.pem
+    --allow-media           DUCK_MEDIA_ALLOW_MEDIA=true
+    --media-profile <id>    DUCK_MEDIA_MEDIA_PROFILE=lg-safe
+    --media-profile-file    DUCK_MEDIA_MEDIA_PROFILE_FILE=profile.yaml
+    --media-crf <n>         DUCK_MEDIA_MEDIA_CRF=18
+    --media-concurrency <n> DUCK_MEDIA_MEDIA_CONCURRENCY=1
+    --data-dir <path>       DUCK_MEDIA_DATA_DIR=~/.local/share/duck-media
+    --tools-dir <path>      DUCK_MEDIA_TOOLS_DIR=~/.local/share/duck-media/tools
+    --ffmpeg-path <path>    DUCK_MEDIA_FFMPEG_PATH=/usr/bin/ffmpeg
+    --ffprobe-path <path>   DUCK_MEDIA_FFPROBE_PATH=/usr/bin/ffprobe
+    --mkvmerge-path <path>  DUCK_MEDIA_MKVMERGE_PATH=/usr/bin/mkvmerge
+    --no-install-tools      DUCK_MEDIA_NO_INSTALL_TOOLS=true
+    --subtitle-languages    DUCK_MEDIA_SUBTITLE_LANGUAGES=vi,en
+    --opensubtitles-api-key DUCK_MEDIA_OPENSUBTITLES_API_KEY=…
+    --opensubtitles-username DUCK_MEDIA_OPENSUBTITLES_USERNAME=user
+    --opensubtitles-password DUCK_MEDIA_OPENSUBTITLES_PASSWORD=pass
 ```
 
 ## Configuration File
@@ -436,6 +474,14 @@ log-file: ./duck-media.log
 compress: low
 tls-cert: tests/data/cert.pem
 tls-key: tests/data/key_pkcs1.pem
+allow-media: true
+media-profile: lg-safe
+media-crf: 18
+media-concurrency: 1
+subtitle-languages: "vi,en"
+# data-dir: ~/.local/share/duck-media
+# tools-dir: ~/.local/share/duck-media/tools
+# opensubtitles-api-key: "" # prefer DUCK_MEDIA_OPENSUBTITLES_API_KEY env instead
 ```
 
 ### Customize UI

@@ -9,6 +9,14 @@ All notable changes to this project will be documented in this file.
 - Renamed the project and binary from `duck-fs` to `duck-media`, including environment variables (`DUCK_MEDIA_*`), reserved endpoints (`__duck-media__/health`, `__duck-media__/tasks`, `__duck-media__/version`, `__duck-media__/upgrade`), the error header (`x-duck-media-error-code`), and the auth realm (`DUCK-MEDIA`). The Docker image, systemd unit (`scripts/duck-media.service`), and release asset names follow the new name. Old names are no longer recognised.
 - Reset the version to `1.0.0`: duck-media is a new product line superseding the duck-fs 1.0.x releases below (this entry redefines `1.0.0`; the historical duck-fs 1.0.0 entry further down is annotated accordingly).
 
+### Features
+
+- Linux-only builds: dropped macOS/Windows CI, release targets, and runtime branches (`#2`).
+- Media library management (`--allow-media`, `#3`–`#9`): detect missing ffmpeg/ffprobe and auto-download pinned static builds (`#4`); probe files with ffprobe and judge them against user-selectable LG TV profiles (`lg-safe`, `lg-1080p`, `lg-hevc`, `lg-remux`, `custom`) (`#5`); recursively check folders for incompatible files with per-file reasons (`#6`); normalize files to the chosen profile and convert MKV to MP4 via ffmpeg with subtitle sidecar extraction (`#7`); download subtitles from OpenSubtitles.com (`vi,en` by default) (`#8`); full web UI for all of the above (`#9`).
+- SQLite persistence (`#13`): probe cache, scan history, and media job history in `<data-dir>/duck-media.db`.
+- Packaging (`#10`): Docker images bundle static ffmpeg/ffprobe; systemd unit gains a persistent data dir.
+- Branding (`#14`, `#15`): new duck/server favicon and tagline; `AGENTS.md` + architecture doc and a mechanical split of the former `server.rs`/`tasks.rs` monoliths.
+
 ## [1.0.14] - 2026-12-21
 
 ### Bug Fixes
