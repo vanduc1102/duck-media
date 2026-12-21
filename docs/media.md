@@ -62,8 +62,12 @@ A scan reports machine-readable reasons (`container_unsupported`,
 ## How normalize/convert works
 
 - **Normalize** makes a file compatible with the chosen profile;
-  already-compatible files are a fast no-op. **Convert** forces
-  MKV → MP4 (destination defaults to `<stem>.mp4`).
+  already-compatible files are a fast no-op. The dialog asks whether to
+  **Replace source file** (default; original removed on success) or
+  **Keep both files** (original kept alongside the converted MP4).
+  **Convert** forces MKV → MP4 (destination defaults to `<stem>.mp4`).
+  Both dialogs let you pick the LG TV profile; **Check compatibility**
+  opens the same profile picker before scanning.
 - Streams that already satisfy the profile are **stream-copied**;
   only offending streams transcode (video → H.264 at `--media-crf`,
   default 18, scaled down only past the profile maximum; audio → AAC).
