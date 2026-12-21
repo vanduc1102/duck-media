@@ -1,0 +1,385 @@
+use super::*;
+
+impl Server {
+    pub(super) async fn handle_update(
+        &self,
+        req: Request,
+        relative_path: &str,
+        res: &mut Response,
+    ) -> Result<()> {
+        let method = req.method().clone();
+        let head_only = method == Method::HEAD;
+        if relative_path == VERSION_PATH {
+            if method != Method::GET && !head_only {
+                DuckMediaErrorCode::MethodNotAllowed.respond(res);
+                return Ok(());
+            }
+            let status = update::check_latest().await;
+            respond_json(res, StatusCode::OK, &status, head_only)?;
+            return Ok(());
+        }
+
+        if method != Method::POST {
+            DuckMediaErrorCode::MethodNotAllowed.respond(res);
+            return Ok(());
+        }
+
+        let authorization = req.headers().get(AUTHORIZATION).cloned();
+        let request_target = req.uri().to_string();
+        let user = match self
+            .args
+            .auth
+            .identify(
+                relative_path,
+                &method,
+                &request_target,
+                authorization.as_ref(),
+                None,
+            )
+            .await
+        {
+            Ok(user) => user,
+            Err(stale) => {
+                self.auth_reject(res, stale)?;
+                return Ok(());
+            }
+        };
+        let can_upgrade = self
+            .args
+            .auth
+            .user_guard(user.as_deref(), "", &Method::POST, &self.args.serve_path)
+            .await
+            .is_some_and(|access| access.perm().readwrite());
+        if !can_upgrade {
+            DuckMediaErrorCode::Forbidden.respond(res);
+            return Ok(());
+        }
+        if self
+            .upgrading
+            .compare_exchange(
+                false,
+                true,
+                atomic::Ordering::AcqRel,
+                atomic::Ordering::Acquire,
+            )
+            .is_err()
+        {
+            respond_json(
+                res,
+                StatusCode::CONFLICT,
+                &serde_json::json!({ "error": "An upgrade is already in progress." }),
+                false,
+            )?;
+            return Ok(());
+        }
+        let result = update::upgrade_to_latest().await;
+        self.upgrading.store(false, atomic::Ordering::Release);
+        match result {
+            Ok(result) => {
+                respond_json(res, StatusCode::OK, &result, false)?;
+            }
+            Err(err) => {
+                respond_json(
+                    res,
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &serde_json::json!({ "error": err.to_string() }),
+                    false,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn handle_tasks(
+        &self,
+        req: Request,
+        relative_path: &str,
+        authorization: Option<&HeaderValue>,
+        request_target: &str,
+        token: Option<&String>,
+        res: &mut Response,
+    ) -> Result<()> {
+        let method = req.method().clone();
+        let user = match self
+            .args
+            .auth
+            .identify(relative_path, &method, request_target, authorization, token)
+            .await
+        {
+            Ok(user) => user,
+            Err(stale) => {
+                self.auth_reject(res, stale)?;
+                return Ok(());
+            }
+        };
+        let suffix = relative_path.strip_prefix(TASKS_PATH).unwrap_or("");
+        let mut parts = suffix.split('/').filter(|part| !part.is_empty());
+        let first = parts.next();
+        let second = parts.next();
+        if parts.next().is_some() {
+            DuckMediaErrorCode::InvalidPath.respond(res);
+            return Ok(());
+        }
+        let head_only = method == Method::HEAD;
+        match (first, second) {
+            (None, None) => match method {
+                Method::GET | Method::HEAD => {
+                    let tasks: Vec<TaskSnapshot> = self
+                        .tasks
+                        .list()
+                        .into_iter()
+                        .filter(|task| task.is_owned_by(user.as_deref()))
+                        .map(|task| task.snapshot())
+                        .collect();
+                    respond_json(res, StatusCode::OK, &tasks, head_only)?;
+                }
+                Method::POST => {
+                    let body = req.into_body().collect().await?.to_bytes();
+                    if body.len() > 64 * 1024 {
+                        DuckMediaErrorCode::InvalidTask.respond(res);
+                        return Ok(());
+                    }
+                    let input: TaskRequest = match serde_json::from_slice(&body) {
+                        Ok(input) => input,
+                        Err(_) => {
+                            DuckMediaErrorCode::InvalidTask.respond(res);
+                            return Ok(());
+                        }
+                    };
+                    self.create_task(input, user, res).await?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
+            (Some(id_part), None) => {
+                let id = match parse_task_id(id_part) {
+                    Some(id) => id,
+                    None => {
+                        DuckMediaErrorCode::InvalidTask.respond(res);
+                        return Ok(());
+                    }
+                };
+                match method {
+                    Method::GET | Method::HEAD => {
+                        match self
+                            .tasks
+                            .get(id)
+                            .filter(|task| task.is_owned_by(user.as_deref()))
+                        {
+                            Some(task) => {
+                                respond_json(res, StatusCode::OK, &task.snapshot(), head_only)?;
+                            }
+                            None => DuckMediaErrorCode::TaskNotFound.respond(res),
+                        }
+                    }
+                    Method::DELETE => {
+                        self.cancel_task(id, user.as_deref(), res)?;
+                    }
+                    _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+                }
+            }
+            (Some(id_part), Some("cancel")) => {
+                if method != Method::POST && method != Method::DELETE {
+                    DuckMediaErrorCode::MethodNotAllowed.respond(res);
+                    return Ok(());
+                }
+                let id = match parse_task_id(id_part) {
+                    Some(id) => id,
+                    None => {
+                        DuckMediaErrorCode::InvalidTask.respond(res);
+                        return Ok(());
+                    }
+                };
+                self.cancel_task(id, user.as_deref(), res)?;
+            }
+            _ => DuckMediaErrorCode::InvalidPath.respond(res),
+        }
+        Ok(())
+    }
+
+    pub(super) async fn create_task(
+        &self,
+        input: TaskRequest,
+        user: Option<String>,
+        res: &mut Response,
+    ) -> Result<()> {
+        if input.action != TaskAction::Info && !self.args.allow_upload {
+            DuckMediaErrorCode::UploadDisabled.respond(res);
+            return Ok(());
+        }
+        if input.action == TaskAction::Move && !self.args.allow_delete {
+            DuckMediaErrorCode::DeleteDisabled.respond(res);
+            return Ok(());
+        }
+        let source_rel = match self.resolve_task_path(&input.source) {
+            Some(path) => path,
+            None => {
+                DuckMediaErrorCode::InvalidPath.respond(res);
+                return Ok(());
+            }
+        };
+        let dest_rel = if input.action == TaskAction::Info {
+            // Info tasks have no destination; report the source as both.
+            source_rel.clone()
+        } else {
+            match self.resolve_task_path(&input.destination) {
+                Some(path) => path,
+                None => {
+                    DuckMediaErrorCode::InvalidDestination.respond(res);
+                    return Ok(());
+                }
+            }
+        };
+        let (Some(source_abs), Some(dest_abs)) =
+            (self.join_path(&source_rel), self.join_path(&dest_rel))
+        else {
+            DuckMediaErrorCode::InvalidDestination.respond(res);
+            return Ok(());
+        };
+        if input.action != TaskAction::Info
+            && (source_abs.starts_with(&dest_abs) || dest_abs.starts_with(&source_abs))
+        {
+            DuckMediaErrorCode::InvalidTask.respond_with(
+                res,
+                "Invalid Task Request: source and destination must not overlap",
+            );
+            return Ok(());
+        }
+        let meta = match fs::symlink_metadata(&source_abs).await {
+            Ok(meta) => meta,
+            Err(_) => {
+                status_not_found(res);
+                return Ok(());
+            }
+        };
+        if self.guard_root_contained(&source_abs).await {
+            DuckMediaErrorCode::InvalidPath.respond(res);
+            return Ok(());
+        }
+        if self.guard_root_contained(&dest_abs).await {
+            DuckMediaErrorCode::InvalidDestination.respond(res);
+            return Ok(());
+        }
+        let source_method = match input.action {
+            TaskAction::Move => Method::DELETE,
+            TaskAction::Info => Method::GET,
+            TaskAction::Copy => Method::PUT,
+        };
+        let Some(source_access) = self
+            .args
+            .auth
+            .user_guard(
+                user.as_deref(),
+                &source_rel,
+                &source_method,
+                &self.args.serve_path,
+            )
+            .await
+        else {
+            DuckMediaErrorCode::Forbidden.respond(res);
+            return Ok(());
+        };
+        if input.action == TaskAction::Move
+            && meta.is_dir()
+            && source_access.has_stricter_descendant(AccessPerm::ReadWrite)
+        {
+            DuckMediaErrorCode::ReadonlyDescendant.respond(res);
+            return Ok(());
+        }
+        if input.action != TaskAction::Info {
+            let Some(dest_access) = self
+                .args
+                .auth
+                .user_guard(
+                    user.as_deref(),
+                    &dest_rel,
+                    &Method::PUT,
+                    &self.args.serve_path,
+                )
+                .await
+            else {
+                DuckMediaErrorCode::Forbidden.respond(res);
+                return Ok(());
+            };
+            if let Ok(dest_meta) = fs::symlink_metadata(&dest_abs).await {
+                if input.action == TaskAction::Copy
+                    && input.conflict != ConflictPolicy::Skip
+                    && !self.args.allow_delete
+                {
+                    DuckMediaErrorCode::DeleteDisabled.respond(res);
+                    return Ok(());
+                }
+                if dest_meta.is_dir() && dest_access.has_stricter_descendant(AccessPerm::ReadWrite)
+                {
+                    DuckMediaErrorCode::ReadonlyDescendant.respond(res);
+                    return Ok(());
+                }
+            }
+        }
+        if input.action == TaskAction::Move
+            && self.args.auth.has_rules()
+            && source_abs.parent() != dest_abs.parent()
+            && contains_symlink(&source_abs).await
+        {
+            DuckMediaErrorCode::Forbidden.respond_with(
+                res,
+                "Forbidden: cannot move symlinks when access rules are enabled",
+            );
+            return Ok(());
+        }
+        let spec = TaskSpec {
+            action: input.action,
+            source: format!("/{source_rel}"),
+            destination: format!("/{dest_rel}"),
+            source_abs,
+            destination_abs: dest_abs,
+            owner: user,
+            conflict: input.conflict,
+            auth: self.args.auth.clone(),
+            serve_root: self.args.serve_path.clone(),
+        };
+        let Some(task) = self.tasks.create(spec) else {
+            DuckMediaErrorCode::TooManyTasks.respond(res);
+            return Ok(());
+        };
+        respond_json(res, StatusCode::CREATED, &task.snapshot(), false)
+    }
+
+    pub(super) fn cancel_task(
+        &self,
+        id: u64,
+        user: Option<&str>,
+        res: &mut Response,
+    ) -> Result<()> {
+        let Some(task) = self.tasks.get(id).filter(|task| task.is_owned_by(user)) else {
+            DuckMediaErrorCode::TaskNotFound.respond(res);
+            return Ok(());
+        };
+        task.cancel();
+        respond_json(res, StatusCode::ACCEPTED, &task.snapshot(), false)
+    }
+
+    pub(super) async fn handle_tokengen(
+        &self,
+        relative_path: &str,
+        user: Option<String>,
+        head_only: bool,
+        res: &mut Response,
+    ) -> Result<()> {
+        let user = match user {
+            Some(user) => user,
+            None => {
+                self.auth_reject(res, false)?;
+                return Ok(());
+            }
+        };
+        let output = self.args.auth.generate_token(relative_path, &user)?;
+        res.headers_mut()
+            .typed_insert(ContentType::from(mime_guess::mime::TEXT_PLAIN_UTF_8));
+        res.headers_mut()
+            .typed_insert(ContentLength(output.len() as u64));
+        if !head_only {
+            *res.body_mut() = body_full(output);
+        }
+        Ok(())
+    }
+}
