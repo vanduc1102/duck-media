@@ -545,6 +545,63 @@ impl Server {
                 }
                 _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
             },
+            ["probe"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let Some(raw_path) = query_param("path") else {
+                        DuckMediaErrorCode::InvalidMedia
+                            .respond_with(res, "Missing path parameter");
+                        return Ok(());
+                    };
+                    let Some(rel) = self.resolve_task_path(&raw_path) else {
+                        DuckMediaErrorCode::InvalidPath.respond(res);
+                        return Ok(());
+                    };
+                    let Some(abs) = self.join_path(&rel) else {
+                        DuckMediaErrorCode::InvalidPath.respond(res);
+                        return Ok(());
+                    };
+                    if self.guard_root_contained(&abs).await {
+                        status_not_found(res);
+                        return Ok(());
+                    }
+                    if self
+                        .args
+                        .auth
+                        .user_guard(user.as_deref(), &rel, &Method::GET, &self.args.serve_path)
+                        .await
+                        .is_none()
+                    {
+                        DuckMediaErrorCode::Forbidden.respond(res);
+                        return Ok(());
+                    }
+                    let Ok(meta) = fs::symlink_metadata(&abs).await else {
+                        status_not_found(res);
+                        return Ok(());
+                    };
+                    if !meta.is_file() {
+                        status_not_found(res);
+                        return Ok(());
+                    }
+                    let Some(ffprobe) = media.detect().ffprobe else {
+                        DuckMediaErrorCode::ToolsMissing.respond(res);
+                        return Ok(());
+                    };
+                    match crate::media::probe::probe_cached(
+                        media.store.as_deref(),
+                        &ffprobe,
+                        &abs,
+                        &meta,
+                    )
+                    .await
+                    {
+                        Ok(info) => respond_json(res, StatusCode::OK, &info, head_only)?,
+                        Err(err) => {
+                            DuckMediaErrorCode::InvalidMedia.respond_with(res, &err.to_string())
+                        }
+                    }
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
             ["profiles"] => match method.as_str() {
                 "GET" | "HEAD" => {
                     let payload = serde_json::json!({

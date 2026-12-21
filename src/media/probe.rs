@@ -61,6 +61,33 @@ pub struct MediaInfo {
     pub subtitles: Vec<SubtitleStream>,
 }
 
+/// Probe with the SQLite cache (keyed by path+size+mtime): unchanged files
+/// are not re-probed.
+pub async fn probe_cached(
+    store: Option<&crate::store::Store>,
+    ffprobe: &Path,
+    path: &Path,
+    meta: &std::fs::Metadata,
+) -> Result<MediaInfo> {
+    let key = path.to_string_lossy().into_owned();
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    if let Some(store) = store {
+        if let Some(cached) = store.get_probe(&key, meta.len(), mtime) {
+            return Ok(cached);
+        }
+    }
+    let info = probe_file(ffprobe, path).await?;
+    if let Some(store) = store {
+        store.put_probe(&key, meta.len(), mtime, &info);
+    }
+    Ok(info)
+}
+
 pub async fn probe_file(ffprobe: &Path, path: &Path) -> Result<MediaInfo> {
     let mut cmd = tokio::process::Command::new(ffprobe);
     cmd.arg("-v")

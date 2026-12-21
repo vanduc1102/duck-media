@@ -5439,6 +5439,65 @@ function openMediaReport(task) {
   modal?.show();
 }
 
+function fillLanguageSelect(el, emptyLabel, languages) {
+  if (!el) return;
+  const options = [
+    `<option value="">${escapeHtml(emptyLabel)}</option>`,
+    ...[...languages.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(
+        ([lang, hint]) =>
+          `<option value="${escapeHtml(lang)}">${escapeHtml(lang)}${hint ? ` (${escapeHtml(hint)})` : ""}</option>`,
+      ),
+  ];
+  if (languages.size === 0) {
+    options.push(
+      `<option value="" disabled>No tracks detected</option>`,
+    );
+  }
+  el.innerHTML = options.join("");
+}
+
+async function populateMediaLanguageOptions(sources) {
+  const audio = new Map();
+  const subtitles = new Map();
+  const add = (map, lang, hint) => {
+    const key = (lang || "und").toLowerCase();
+    if (!map.has(key)) map.set(key, hint);
+    else if (!map.get(key).includes(hint)) map.set(key, `${map.get(key)}, ${hint}`);
+  };
+  for (const source of sources.slice(0, 20)) {
+    try {
+      const rel = String(source).replace(/^\/+/, "");
+      const res = await fetch(
+        mediaUrl(`media/probe?path=${encodeURIComponent(rel)}`),
+      );
+      if (!res.ok) continue;
+      const info = await res.json();
+      for (const stream of info.audio || []) {
+        const codec = stream.codec || "audio";
+        const channels = stream.channels ? ` ${stream.channels}ch` : "";
+        add(audio, stream.language, `${codec}${channels}`);
+      }
+      for (const stream of info.subtitles || []) {
+        add(subtitles, stream.language, stream.codec || "subtitle");
+      }
+    } catch (err) {
+      // Keep whatever was gathered from the other sources.
+    }
+  }
+  fillLanguageSelect(
+    document.getElementById("mediaAudioLanguage"),
+    "Keep original order",
+    audio,
+  );
+  fillLanguageSelect(
+    document.getElementById("mediaSubtitleLanguage"),
+    "All text subtitles",
+    subtitles,
+  );
+}
+
 async function normalizeMediaSources(
   sources,
   profile,
@@ -5597,10 +5656,24 @@ function openMediaDialog(kind, sources, options = {}) {
     "mediaSubtitleLanguage",
   );
   if (subtitleLanguageInput) subtitleLanguageInput.value = "";
+  if (kind === "normalize" || kind === "convert") {
+    populateMediaLanguageOptions(sources).catch(() => {});
+  }
   const results = document.getElementById("mediaSubtitleResults");
   if (results) results.innerHTML = "";
   const status = document.getElementById("mediaStatusText");
   if (status) status.textContent = "";
+  if (kind === "normalize" || kind === "convert") {
+    for (const id of [
+      "mediaReportModal",
+      "subtitleFetchModal",
+      "infoModal",
+      "playerModal",
+    ]) {
+      const el = document.getElementById(id);
+      if (el) window.bootstrap?.Modal.getInstance(el)?.hide();
+    }
+  }
   loadMediaProfiles()
     .then(() => {
       const select = document.getElementById("mediaProfileSelect");

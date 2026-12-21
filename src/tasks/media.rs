@@ -697,19 +697,8 @@ async fn probe_with_cache(
     path: &Path,
     meta: &std::fs::Metadata,
 ) -> Result<MediaInfo> {
-    let key = path.to_string_lossy().into_owned();
-    let mtime = mtime_ms(meta);
-    if let Some(store) = &config.store {
-        if let Some(cached) = store.get_probe(&key, meta.len(), mtime) {
-            return Ok(cached);
-        }
-    }
-    let info = probe_file(ffprobe, path).await?;
-    if let Some(store) = &config.store {
-        store.put_probe(&key, meta.len(), mtime, &info);
-    }
     let _ = task;
-    Ok(info)
+    crate::media::probe::probe_cached(config.store.as_deref(), ffprobe, path, meta).await
 }
 
 /// Collect media files under `src` (or `src` itself), respecting the task
