@@ -17,12 +17,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::media::probe::MediaInfo;
 use crate::media::CompatEntry;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SETTINGS_TABLE_SQL: &str = "CREATE TABLE IF NOT EXISTS settings (
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL,
      updated_at INTEGER NOT NULL
+ );";
+
+const NORMALIZED_TABLE_SQL: &str = "CREATE TABLE IF NOT EXISTS normalized_files (
+     source_rel TEXT PRIMARY KEY,
+     output_rel TEXT NOT NULL,
+     profile TEXT NOT NULL,
+     source_size INTEGER NOT NULL,
+     source_mtime_ms INTEGER NOT NULL,
+     output_size INTEGER NOT NULL,
+     output_mtime_ms INTEGER NOT NULL,
+     normalized_at INTEGER NOT NULL
  );";
 
 pub struct Store {
@@ -58,6 +69,7 @@ impl Store {
                 path.display()
             );
         }
+        let mut version = version;
         if version == 0 {
             conn.execute_batch(
                 "CREATE TABLE IF NOT EXISTS probe_cache (
@@ -102,12 +114,17 @@ impl Store {
                      error TEXT
                  );",
             )?;
-            conn.execute_batch(SETTINGS_TABLE_SQL)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        } else if version == 1 {
-            conn.execute_batch(SETTINGS_TABLE_SQL)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            version = 1;
         }
+        if version == 1 {
+            conn.execute_batch(SETTINGS_TABLE_SQL)?;
+            version = 2;
+        }
+        if version == 2 {
+            conn.execute_batch(NORMALIZED_TABLE_SQL)?;
+            version = 3;
+        }
+        conn.pragma_update(None, "user_version", version)?;
         let store = Self {
             conn: Mutex::new(conn),
         };
@@ -474,6 +491,51 @@ impl Store {
             }
         }
     }
+
+    /// Last successful normalization/conversion record for a source path.
+    pub fn get_normalization(&self, source_rel: &str) -> Option<NormalizedRecord> {
+        self.lock()
+            .query_row(
+                "SELECT source_rel, output_rel, profile, source_size, source_mtime_ms, \
+                 output_size, output_mtime_ms, normalized_at FROM normalized_files \
+                 WHERE source_rel = ?1",
+                params![source_rel],
+                |r| {
+                    Ok(NormalizedRecord {
+                        source_rel: r.get(0)?,
+                        output_rel: r.get(1)?,
+                        profile: r.get(2)?,
+                        source_size: r.get::<_, i64>(3)? as u64,
+                        source_mtime_ms: r.get(4)?,
+                        output_size: r.get::<_, i64>(5)? as u64,
+                        output_mtime_ms: r.get(6)?,
+                        normalized_at: r.get(7)?,
+                    })
+                },
+            )
+            .ok()
+    }
+
+    /// Insert or update a normalization record (keyed by source path).
+    pub fn save_normalization(&self, record: &NormalizedRecord) {
+        let conn = self.lock();
+        let _ = conn.execute(
+            "INSERT OR REPLACE INTO normalized_files \
+             (source_rel, output_rel, profile, source_size, source_mtime_ms, \
+              output_size, output_mtime_ms, normalized_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                record.source_rel,
+                record.output_rel,
+                record.profile,
+                record.source_size as i64,
+                record.source_mtime_ms,
+                record.output_size as i64,
+                record.output_mtime_ms,
+                record.normalized_at
+            ],
+        );
+    }
 }
 
 /// The DB stores user-saved OpenSubtitles secrets, so keep it (and its
@@ -518,6 +580,19 @@ const KEY_OS_BASE_URL: &str = "opensubtitles_base_url";
 const KEY_OS_USERNAME: &str = "opensubtitles_username";
 const KEY_OS_PASSWORD: &str = "opensubtitles_password";
 const KEY_OS_API_KEY: &str = "opensubtitles_api_key";
+
+/// Record of a file that was normalized/converted (#49).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedRecord {
+    pub source_rel: String,
+    pub output_rel: String,
+    pub profile: String,
+    pub source_size: u64,
+    pub source_mtime_ms: i64,
+    pub output_size: u64,
+    pub output_mtime_ms: i64,
+    pub normalized_at: i64,
+}
 
 /// OpenSubtitles connection settings as saved by the user (#30, #32).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -744,8 +819,81 @@ mod tests {
             .lock()
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         store.set_setting("k2", Some("v2"));
         assert_eq!(store.get_setting("k2").as_deref(), Some("v2"));
+    }
+
+    #[test]
+    fn migrates_v2_database_to_v3_and_keeps_normalizations() {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let path = dir.path().join("t.db");
+        {
+            let store = Store::open(&path).unwrap();
+            store.save_normalization(&NormalizedRecord {
+                source_rel: "clips/a.mkv".into(),
+                output_rel: "clips/a.mp4".into(),
+                profile: "lg-safe".into(),
+                source_size: 10,
+                source_mtime_ms: 100,
+                output_size: 8,
+                output_mtime_ms: 200,
+                normalized_at: 300,
+            });
+        }
+        // Pretend this is a v2 database without the normalized_files table.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+            conn.execute_batch("DROP TABLE normalized_files").unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let version: i64 = store
+            .lock()
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 3);
+        // Table recreated after migration; saving works again.
+        store.save_normalization(&NormalizedRecord {
+            source_rel: "clips/a.mkv".into(),
+            output_rel: "clips/a.mp4".into(),
+            profile: "lg-safe".into(),
+            source_size: 10,
+            source_mtime_ms: 100,
+            output_size: 8,
+            output_mtime_ms: 200,
+            normalized_at: 300,
+        });
+        assert!(store.get_normalization("clips/a.mkv").is_some());
+    }
+
+    #[test]
+    fn normalization_record_roundtrip_and_upsert() {
+        let dir = assert_fs::TempDir::new().unwrap();
+        let db = dir.path().join("t.db");
+        let record = NormalizedRecord {
+            source_rel: "clips/a.mkv".into(),
+            output_rel: "clips/a.mp4".into(),
+            profile: "lg-safe".into(),
+            source_size: 10,
+            source_mtime_ms: 100,
+            output_size: 8,
+            output_mtime_ms: 200,
+            normalized_at: 300,
+        };
+        {
+            let store = Store::open(&db).unwrap();
+            assert_eq!(store.get_normalization("clips/a.mkv"), None);
+            store.save_normalization(&record);
+        }
+        let store = Store::open(&db).unwrap();
+        assert_eq!(store.get_normalization("clips/a.mkv"), Some(record.clone()));
+        let mut updated = record;
+        updated.profile = "lg-1080p".into();
+        updated.output_rel = "clips/a2.mp4".into();
+        store.save_normalization(&updated);
+        let got = store.get_normalization("clips/a.mkv").unwrap();
+        assert_eq!(got.profile, "lg-1080p");
+        assert_eq!(got.output_rel, "clips/a2.mp4");
     }
 }

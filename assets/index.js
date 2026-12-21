@@ -4922,6 +4922,16 @@ function handleTaskFinished(task) {
   // Subtitle fetch reports its own results modal as well.
   if (task.action === "subtitle-fetch") return;
   const action = capitalize(task.action);
+  if (
+    task.status === "completed" &&
+    task.media?.already_normalized
+  ) {
+    showToast(
+      `${action} skipped (already done): ${task.media.output || task.destination}. Enable Force to re-run.`,
+      "secondary",
+    );
+    return;
+  }
   let message = `${action} ${task.status}: ${task.source} → ${task.destination}`;
   if (task.status === "completed") {
     const skipped = task.skipped > 0 ? ` (${task.skipped} skipped)` : "";
@@ -5435,6 +5445,7 @@ async function normalizeMediaSources(
   replaceSource,
   audioLanguage,
   subtitleLanguage,
+  force,
 ) {
   for (const source of sources) {
     try {
@@ -5446,6 +5457,7 @@ async function normalizeMediaSources(
       };
       if (audioLanguage) payload.audio_language = audioLanguage;
       if (subtitleLanguage) payload.subtitle_language = subtitleLanguage;
+      if (force) payload.force = true;
       await createMediaTask(payload);
     } catch (err) {
       showToast(`Normalize failed to start for ${source}: ${err.message}`, "danger");
@@ -5559,6 +5571,21 @@ function openMediaDialog(kind, sources, options = {}) {
       "hidden",
       kind !== "normalize" && kind !== "convert",
     );
+  document
+    .getElementById("mediaForceRow")
+    ?.classList.toggle(
+      "hidden",
+      kind !== "normalize" && kind !== "convert",
+    );
+  const forceLabel = document.getElementById("mediaForceLabel");
+  if (forceLabel) {
+    forceLabel.textContent =
+      kind === "convert"
+        ? "Force convert even if already converted"
+        : "Force re-normalize even if already normalized";
+  }
+  const forceBox = document.getElementById("mediaForce");
+  if (forceBox) forceBox.checked = false;
   document
     .getElementById("mediaSubtitleRow")
     ?.classList.toggle("hidden", kind !== "subtitles");
@@ -5742,6 +5769,7 @@ async function mediaDialogPrimary() {
       .getElementById("mediaSubtitleLanguage")
       ?.value.trim()
       .toLowerCase() || "";
+  const force = !!document.getElementById("mediaForce")?.checked;
   try {
     if (kind === "compat-check") {
       await checkCompatibility(sources[0], profile);
@@ -5755,6 +5783,7 @@ async function mediaDialogPrimary() {
         replace,
         audioLanguage,
         subtitleLanguage,
+        force,
       );
     } else if (kind === "convert") {
       for (const source of sources) {
@@ -5766,6 +5795,7 @@ async function mediaDialogPrimary() {
         };
         if (audioLanguage) payload.audio_language = audioLanguage;
         if (subtitleLanguage) payload.subtitle_language = subtitleLanguage;
+        if (force) payload.force = true;
         await createMediaTask(payload);
       }
       showToast(`Convert started for ${sources.length} file(s).`, "success");

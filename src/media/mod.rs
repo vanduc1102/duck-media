@@ -120,6 +120,10 @@ pub struct MediaSnapshot {
     pub output: Option<String>,
     #[serde(default)]
     pub already_compatible: bool,
+    /// True when normalize/convert skipped the file because a stored
+    /// normalization record matched (Force unchecked).
+    #[serde(default)]
+    pub already_normalized: bool,
     pub scanned: u64,
     pub incompatible: u64,
     pub skipped: u64,

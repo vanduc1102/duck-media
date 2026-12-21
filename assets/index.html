@@ -385,6 +385,11 @@
               <div class="form-text">Keep the original file and save the converted MP4 next to it.</div>
             </div>
           </div>
+          <div id="mediaForceRow" class="form-check mb-3 hidden">
+            <input class="form-check-input" type="checkbox" id="mediaForce">
+            <label class="form-check-label" for="mediaForce" id="mediaForceLabel">Force re-normalize even if already normalized</label>
+            <div class="form-text">Without Force, files normalized before with the same source and profile are skipped (the stored result is reused).</div>
+          </div>
           <div id="mediaLanguageRow" class="mb-3 hidden">
             <span class="form-label d-block">Language defaults</span>
             <div class="row g-2">

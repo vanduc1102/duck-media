@@ -476,6 +476,7 @@ impl Server {
             replace_source,
             audio_language,
             preferred_subtitle_language,
+            force: input.force,
         };
         let Some(task) = self.tasks.create(spec) else {
             DuckMediaErrorCode::TooManyTasks.respond(res);
