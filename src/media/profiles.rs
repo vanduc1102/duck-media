@@ -24,6 +24,7 @@ pub struct Profile {
 }
 
 impl Profile {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         id: &str,
         containers: &[&str],
@@ -377,8 +378,10 @@ mod tests {
 
     #[test]
     fn unknown_default_profile_is_rejected() {
-        let mut media = MediaArgs::default();
-        media.media_profile = "nope".to_string();
+        let media = MediaArgs {
+            media_profile: "nope".to_string(),
+            ..MediaArgs::default()
+        };
         assert!(load_profiles(&media).is_err());
     }
 }
