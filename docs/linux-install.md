@@ -146,11 +146,11 @@ On a Linux server with systemd, run duck-media as a dedicated unprivileged servi
 
 ```sh
 sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin duck-media
-sudo mkdir -p /etc/duck-media /srv/duck-media
-sudo chown duck-media:duck-media /srv/duck-media
+sudo mkdir -p /etc/duck-media /srv/duck-media /opt/duck-media /var/lib/duck-media
+sudo chown duck-media:duck-media /srv/duck-media /opt/duck-media /var/lib/duck-media
 ```
 
-Place the files you want to serve in `/srv/duck-media`, or change `serve-path` and `ReadWritePaths` below to match your own directory.
+Place the files you want to serve in `/srv/duck-media`, or change `serve-path` and `ReadWritePaths` below to match your own directory. `/opt/duck-media` holds the binary (so the in-app upgrade can replace it), and `/var/lib/duck-media` holds the database and downloaded media tools.
 
 ### 2. Create the configuration file
 
@@ -171,7 +171,19 @@ sudo chmod 0640 /etc/duck-media/config.yaml
 
 Replace `change-this-password` before exposing the server. Use `-A` / `allow-all: true` only if you really want unauthenticated read-write access. See the [configuration file](../README.md#configuration-file) docs for all options.
 
-### 3. Create the systemd service
+### 3. Install the binary under /opt/duck-media
+
+The service user must own the directory containing the binary, otherwise the
+upgrade from the web UI cannot replace it (the unit below runs under
+`ProtectSystem=strict`):
+
+```sh
+sudo install -m 0755 /usr/local/bin/duck-media /opt/duck-media/duck-media
+sudo chown duck-media:duck-media /opt/duck-media/duck-media
+sudo ln -sfn /opt/duck-media/duck-media /usr/local/bin/duck-media
+```
+
+### 4. Create the systemd service
 
 ```sh
 sudo tee /etc/systemd/system/duck-media.service >/dev/null <<'EOF'
@@ -185,7 +197,7 @@ Type=simple
 User=duck-media
 Group=duck-media
 WorkingDirectory=/srv/duck-media
-ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
+ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -193,7 +205,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 Environment=DUCK_MEDIA_DATA_DIR=/var/lib/duck-media
-ReadWritePaths=/srv/duck-media /var/lib/duck-media
+ReadWritePaths=/srv/duck-media /opt/duck-media /var/lib/duck-media
 
 [Install]
 WantedBy=multi-user.target
@@ -202,7 +214,7 @@ EOF
 
 A copy of this unit file is also available at [`scripts/duck-media.service`](../scripts/duck-media.service). If you serve a different directory, update both `serve-path` in the config and `ReadWritePaths` in the unit file, and set `WorkingDirectory` if needed. The data dir (`DUCK_MEDIA_DATA_DIR`, default `/var/lib/duck-media` in the unit) holds the SQLite database and any downloaded media tools, so it must stay writable and persistent; `ProtectSystem=strict` makes the unit fail to write there unless it is listed in `ReadWritePaths`.
 
-### 4. Start and enable the service
+### 5. Start and enable the service
 
 ```sh
 sudo systemctl daemon-reload
@@ -266,14 +278,14 @@ Type=simple
 User=duck-media
 Group=duck-media
 WorkingDirectory=/mnt/shared
-ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
+ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/mnt/shared
+ReadWritePaths=/mnt/shared /opt/duck-media /var/lib/duck-media
 # Optional: grant access through a local supplementary group.
 # SupplementaryGroups=shared
 
@@ -370,11 +382,12 @@ cargo install \
 
 ### Enable upgrades from the web UI (systemd)
 
-The quick-start unit runs the binary from `/usr/local/bin` with
-`NoNewPrivileges=true` and `ProtectSystem=strict`, so the `duck-media` user
-cannot replace it and the About-modal upgrade would fail with permission
-errors. To make the UI upgrade work, keep the real binary in a directory
-owned by the service user and point the unit at it:
+The quick-start above is already upgrade-ready: the binary lives in
+`/opt/duck-media`, owned by the service user, and the unit lists it in
+`ReadWritePaths`, so the About-modal upgrade can replace it (the running
+process keeps the old version until restarted).
+
+If you installed earlier with the binary in `/usr/local/bin`, migrate it:
 
 ```sh
 sudo systemctl stop duck-media
