@@ -861,6 +861,61 @@ fn normalize_with_language_defaults() -> Result<(), Error> {
     Ok(())
 }
 
+#[rstest]
+fn normalize_is_skipped_unless_forced() -> Result<(), Error> {
+    let Some(server) = start_media_server()? else {
+        return Ok(());
+    };
+    generate_library(server.root())?;
+    let base = server.url();
+    let src = server.root().join("clips/movie.mkv");
+    let out = server.root().join("clips/movie.mp4");
+
+    let first = create_and_wait(
+        &base,
+        &json!({"action": "normalize", "source": "/clips/movie.mkv", "replace_source": false}),
+    )?;
+    assert_eq!(first["status"], "completed", "{first}");
+    assert!(out.is_file());
+    let first_len = std::fs::metadata(&out)?.len();
+    let first_mtime = std::fs::metadata(&out)?.modified()?;
+
+    // Second run: skipped from the stored record, output untouched.
+    let second = create_and_wait(
+        &base,
+        &json!({"action": "normalize", "source": "/clips/movie.mkv", "replace_source": false}),
+    )?;
+    assert_eq!(second["status"], "completed", "{second}");
+    assert_eq!(second["media"]["already_normalized"], true, "{second}");
+    assert_eq!(second["media"]["output"], "/clips/movie.mp4", "{second}");
+    assert_eq!(std::fs::metadata(&out)?.len(), first_len);
+    assert_eq!(std::fs::metadata(&out)?.modified()?, first_mtime);
+
+    // Forced run re-converts and refreshes the record.
+    let forced = create_and_wait(
+        &base,
+        &json!({"action": "normalize", "source": "/clips/movie.mkv", "replace_source": false, "force": true}),
+    )?;
+    assert_eq!(forced["status"], "completed", "{forced}");
+    assert_eq!(forced["media"]["already_normalized"], false, "{forced}");
+    assert!(forced["media"]["output"]
+        .as_str()
+        .unwrap()
+        .ends_with("movie.mp4"));
+    assert!(src.exists(), "keep-both source survives");
+
+    // A changed source re-normalizes without force.
+    let mut appended = std::fs::read(&src)?;
+    appended.extend_from_slice(b"changed");
+    std::fs::write(&src, appended)?;
+    let changed = create_and_wait(
+        &base,
+        &json!({"action": "normalize", "source": "/clips/movie.mkv", "replace_source": false}),
+    )?;
+    assert_eq!(changed["media"]["already_normalized"], false, "{changed}");
+    Ok(())
+}
+
 /// Live OpenSubtitles check — ignored in CI (needs a real API key + network):
 /// `DUCK_MEDIA_OPENSUBTITLES_API_KEY=… cargo test --test media -- --ignored`
 #[test]

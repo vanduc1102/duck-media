@@ -112,6 +112,8 @@ struct TaskRequest {
     audio_language: Option<String>,
     #[serde(default)]
     subtitle_language: Option<String>,
+    #[serde(default)]
+    force: bool,
 }
 
 impl Server {

@@ -157,6 +157,8 @@ impl TaskManager {
 
         let info = probe_with_cache(task, config, &ffprobe, src, src_meta).await?;
         let report = evaluate(&info, profile);
+        let source_rel_key = relative_slash(&task.serve_root, src);
+        let source_mtime = mtime_ms(src_meta);
         let mut snapshot = MediaSnapshot {
             profile: Some(profile.id.clone()),
             scanned: 1,
@@ -170,6 +172,32 @@ impl TaskManager {
             task.set_totals(src_meta.len(), 1);
             task.add_files(1);
             return Ok(());
+        }
+
+        // Skip files already normalized/converted unless Force is set (or the
+        // source changed, the profile differs, or the recorded output is gone).
+        if !task.force {
+            if let Some(store) = &config.store {
+                if let Some(record) = store.get_normalization(&source_rel_key) {
+                    let output_exists = task.serve_root.join(&record.output_rel).is_file();
+                    if output_exists
+                        && record.source_size == src_meta.len()
+                        && record.source_mtime_ms == source_mtime
+                        && record.profile == profile.id
+                    {
+                        snapshot.already_normalized = true;
+                        snapshot.output = Some(format!("/{}", record.output_rel));
+                        snapshot.warnings.push(format!(
+                            "already normalized to /{} (profile {}); enable Force to re-normalize",
+                            record.output_rel, record.profile
+                        ));
+                        task.set_media(snapshot);
+                        task.set_totals(src_meta.len(), 1);
+                        task.add_files(1);
+                        return Ok(());
+                    }
+                }
+            }
         }
 
         if let Ok(dest_meta) = tokio::fs::symlink_metadata(dst).await {
@@ -287,6 +315,20 @@ impl TaskManager {
             tokio::fs::remove_file(src)
                 .await
                 .with_context(|| format!("failed to remove source {}", task.source))?;
+        }
+
+        if let Some(store) = &config.store {
+            let final_meta = tokio::fs::metadata(dst).await.ok();
+            store.save_normalization(&crate::store::NormalizedRecord {
+                source_rel: source_rel_key,
+                output_rel: relative_slash(&task.serve_root, dst),
+                profile: profile.id.clone(),
+                source_size: src_meta.len(),
+                source_mtime_ms: source_mtime,
+                output_size: final_meta.as_ref().map(|m| m.len()).unwrap_or(0),
+                output_mtime_ms: final_meta.as_ref().map(mtime_ms).unwrap_or(0),
+                normalized_at: crate::store::now_ms(),
+            });
         }
 
         snapshot.output = Some(task.destination.clone());

@@ -65,6 +65,11 @@ A scan reports machine-readable reasons (`container_unsupported`,
   already-compatible files are a fast no-op. The dialog asks whether to
   **Replace source file** (default; original removed on success) or
   **Keep both files** (original kept alongside the converted MP4).
+  Successful results are remembered in the SQLite database, so running
+  Normalize/Convert again on an unchanged file with the same profile is
+  skipped (the stored output is reused) unless **Force** is checked; a
+  changed source file, a different profile, or a missing output re-runs it
+  automatically.
   **Convert** forces MKV → MP4 (destination defaults to `<stem>.mp4`).
   Both dialogs let you pick the LG TV profile; **Check compatibility**
   opens the same profile picker before scanning. Both also accept optional
