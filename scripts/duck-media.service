@@ -12,6 +12,10 @@ Type=simple
 User=duck-media
 Group=duck-media
 WorkingDirectory=/srv/duck-media
+# To enable upgrades from the web UI, install the binary under /opt/duck-media
+# (owned by the duck-media user) and use:
+#   ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
+#   ReadWritePaths=/opt/duck-media ...   (see docs/linux-install.md, "Upgrade")
 ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5

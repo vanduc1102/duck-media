@@ -319,7 +319,13 @@ directory (it falls back to passwordless `sudo -n` or `pkexec`).
 
 Open the **About** modal (info icon in the topbar) and click **Upgrade to vX.Y.Z**.
 This downloads the latest platform release, replaces the binary on disk, and asks
-you to restart duck-media.
+you to restart duck-media. The upgrade endpoint requires an authenticated
+**read-write** account (your `admin@/:rw` user, or `-A` / `allow-all: true`).
+
+For this to work under systemd, the service user must be able to replace the
+running binary — see [Enable upgrades from the web UI](#enable-upgrades-from-the-web-ui-systemd)
+below. Docker containers cannot use this path (no `tar` in the image, and the
+container filesystem is replaced on recreation) — pull a newer image instead.
 
 ### Binary installer (verified download)
 
@@ -362,13 +368,16 @@ cargo install \
   --force
 ```
 
-### Self-upgrade permissions
+### Enable upgrades from the web UI (systemd)
 
-The in-app upgrade needs write access to the directory containing the running binary. If duck-media runs as an unprivileged systemd service with `NoNewPrivileges=true` and `ProtectSystem=strict`, `/usr/local/bin` is read-only and elevation cannot prompt for a password.
-
-For systemd deployments, keep the real binary in a directory owned by the `duck-media` user and link `/usr/local/bin/duck-media` to it:
+The quick-start unit runs the binary from `/usr/local/bin` with
+`NoNewPrivileges=true` and `ProtectSystem=strict`, so the `duck-media` user
+cannot replace it and the About-modal upgrade would fail with permission
+errors. To make the UI upgrade work, keep the real binary in a directory
+owned by the service user and point the unit at it:
 
 ```sh
+sudo systemctl stop duck-media
 sudo mkdir -p /opt/duck-media
 sudo chown duck-media:duck-media /opt/duck-media
 sudo install -m 0755 /usr/local/bin/duck-media /opt/duck-media/duck-media
@@ -376,18 +385,35 @@ sudo chown duck-media:duck-media /opt/duck-media/duck-media
 sudo ln -sfn /opt/duck-media/duck-media /usr/local/bin/duck-media
 ```
 
-Then update the systemd unit:
+Update the unit (`sudo systemctl edit --force duck-media` or edit
+`/etc/systemd/system/duck-media.service`):
 
 ```ini
+[Service]
 ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
-ReadWritePaths=/opt/duck-media /srv/duck-media
+ReadWritePaths=/opt/duck-media /srv/duck-media /var/lib/duck-media
 ```
 
-Reload and restart the service:
+Then reload and restart:
 
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl restart duck-media
 ```
 
-Inside a Docker container the binary upgrade is not the right path (the container filesystem is replaced on recreation) — pull a newer image tag instead, as shown under Upgrade above.
+Now **About → Upgrade to vX.Y.Z** replaces `/opt/duck-media/duck-media`
+(the running process keeps the old version until restarted):
+
+```sh
+sudo systemctl restart duck-media
+duck-media --version                          # same as the About modal's Current version
+curl -s http://127.0.0.1:8080/__duck-media__/version   # { "current_version": "..." }
+```
+
+Behind a mirror or air-gapped? Point the version check and upgrade at your own
+release host with `Environment=DUCK_MEDIA_RELEASE_API_URL=https://mirror.example/…/releases/latest`
+in the unit — it must serve the same GitHub-release JSON shape.
+
+Inside a Docker container the binary upgrade is not the right path (no `tar`
+in the image, and the container filesystem is replaced on recreation) —
+pull a newer image tag instead, as shown under Upgrade above.
