@@ -12,11 +12,9 @@ Type=simple
 User=duck-media
 Group=duck-media
 WorkingDirectory=/srv/duck-media
-# To enable upgrades from the web UI, install the binary under /opt/duck-media
-# (owned by the duck-media user) and use:
-#   ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
-#   ReadWritePaths=/opt/duck-media ...   (see docs/linux-install.md, "Upgrade")
-ExecStart=/usr/local/bin/duck-media --config /etc/duck-media/config.yaml
+# The binary lives in /opt/duck-media (owned by the duck-media user) so the
+# upgrade from the web UI can replace it; see docs/linux-install.md.
+ExecStart=/opt/duck-media/duck-media --config /etc/duck-media/config.yaml
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -29,7 +27,7 @@ ProtectHome=true
 # The data dir holds the SQLite database (duck-media.db, WAL files) and downloaded
 # media tools; keep it on a persistent local path, not on a removable/network mount.
 Environment=DUCK_MEDIA_DATA_DIR=/var/lib/duck-media
-ReadWritePaths=/srv/duck-media /var/lib/duck-media
+ReadWritePaths=/srv/duck-media /opt/duck-media /var/lib/duck-media
 
 [Install]
 WantedBy=multi-user.target
