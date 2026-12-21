@@ -69,6 +69,12 @@ Download the Linux binary from [Github Releases](https://github.com/vanduc1102/d
 ## CLI
 
 ```
+info: syncing channel updates for stable-aarch64-unknown-linux-gnu
+info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+info: downloading 5 components
+warn: the missing active toolchain `stable-aarch64-unknown-linux-gnu` has been auto-installed
+warn: this might cause rustup commands to take longer time to finish than expected
+info: you may opt out with `RUSTUP_AUTO_INSTALL=0` or `rustup set auto-install disable`
 duck-media is a Linux media server manager for your library and TV -
 https://github.com/vanduc1102/duck-media
 
@@ -119,6 +125,7 @@ Options:
       --ffprobe-path <path>            Path to ffprobe executable
       --no-install-tools               Never download missing media tools
       --mkvmerge-path <path>           Path to mkvmerge executable
+      --upgrade                        Upgrade the installed binary to the latest release, then exit
       --completions <shell>            Print shell completion script for <shell> [possible values:
                                        bash, elvish, fish, powershell, zsh]
       --tls-cert <path>                Path to an SSL/TLS certificate to serve with HTTPS

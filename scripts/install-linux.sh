@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO="vanduc1102/duck-media"
 BIN_NAME="duck-media"
+GITHUB_BASE="${DUCK_MEDIA_GITHUB_BASE:-https://github.com/${REPO}}"
 INSTALL_DIR="${INSTALL_DIR:-/usr/local/bin}"
 VERSION="${DUCK_MEDIA_VERSION:-}"
 
@@ -18,8 +19,10 @@ Options:
   -h, --help        Show this help
 
 Environment:
-  INSTALL_DIR       Default install directory
+  INSTALL_DIR          Default install directory
   DUCK_MEDIA_VERSION   Default release tag
+  DUCK_MEDIA_GITHUB_BASE
+                       Override the release host (default https://github.com/vanduc1102/duck-media)
 
 If no GitHub release is available yet, build from source instead:
   cargo install --git https://github.com/vanduc1102/duck-media --locked --force
@@ -84,7 +87,7 @@ esac
 
 if [[ -z "$VERSION" ]]; then
   LATEST_URL="$(curl -fsSLI -o /dev/null -w '%{url_effective}' \
-    "https://github.com/${REPO}/releases/latest" || true)"
+    "${GITHUB_BASE}/releases/latest" || true)"
   if [[ "$LATEST_URL" == */releases/tag/* ]]; then
     VERSION="${LATEST_URL##*/}"
   else
@@ -97,7 +100,7 @@ fi
 [[ "$VERSION" == v* ]] || VERSION="v${VERSION}"
 
 ARCHIVE="${BIN_NAME}-${VERSION}-${TARGET}.tar.gz"
-URL="https://github.com/${REPO}/releases/download/${VERSION}/${ARCHIVE}"
+URL="${GITHUB_BASE}/releases/download/${VERSION}/${ARCHIVE}"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -118,8 +121,35 @@ else
   die "curl or wget is required to download the release binary"
 fi
 
+# Verify the archive against the release's published SHA-256 when present.
+CHECKSUM_URL="${URL}.sha256"
+CHECKSUM_DOWNLOADED=0
+if command -v curl >/dev/null 2>&1; then
+  curl -fsL --retry 2 -o "${TMP_DIR}/${ARCHIVE}.sha256" "$CHECKSUM_URL" 2>/dev/null && CHECKSUM_DOWNLOADED=1
+else
+  wget -q -O "${TMP_DIR}/${ARCHIVE}.sha256" "$CHECKSUM_URL" 2>/dev/null && CHECKSUM_DOWNLOADED=1
+fi
+if [[ "$CHECKSUM_DOWNLOADED" == "1" ]]; then
+  if command -v sha256sum >/dev/null 2>&1; then
+    ( cd "$TMP_DIR" && sha256sum -c "${ARCHIVE}.sha256" ) \
+      || die "checksum verification failed for ${ARCHIVE}"
+    echo "Checksum verified."
+  else
+    echo "warning: sha256sum not found; skipping checksum verification" >&2
+  fi
+else
+  echo "warning: no checksum published for ${VERSION}; skipping verification" >&2
+fi
+
 tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR"
 [[ -f "${TMP_DIR}/${BIN_NAME}" ]] || die "archive did not contain a ${BIN_NAME} binary"
+
+if [[ -x "${INSTALL_DIR}/${BIN_NAME}" ]]; then
+  CURRENT_VERSION="$("${INSTALL_DIR}/${BIN_NAME}" --version 2>/dev/null || echo "unknown version")"
+  echo "Upgrading ${CURRENT_VERSION} -> ${VERSION}"
+else
+  echo "Installing ${VERSION}"
+fi
 
 if mkdir -p "$INSTALL_DIR" 2>/dev/null && [[ -w "$INSTALL_DIR" ]]; then
   install -m 0755 "${TMP_DIR}/${BIN_NAME}" "${INSTALL_DIR}/${BIN_NAME}"
@@ -132,3 +162,4 @@ fi
 
 echo "Installed ${INSTALL_DIR}/${BIN_NAME}"
 "${INSTALL_DIR}/${BIN_NAME}" --version
+echo "Upgrade later by re-running this script, with 'duck-media --upgrade', or from the web UI (About -> Upgrade)."

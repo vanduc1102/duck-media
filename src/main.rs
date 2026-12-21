@@ -56,6 +56,25 @@ async fn main() -> Result<()> {
         print_completions(*generator, &mut cmd);
         return Ok(());
     }
+    if matches.get_flag("upgrade") {
+        return match update::upgrade_to_latest().await {
+            Ok(result) if result.status == "upgraded" => {
+                println!(
+                    "Upgraded {} -> {}. Restart the server to use the new binary.",
+                    result.current_version, result.version
+                );
+                Ok(())
+            }
+            Ok(result) => {
+                println!("Already up to date ({}).", result.version);
+                Ok(())
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
+        };
+    }
     let mut args = Args::parse(matches)?;
     logger::init(args.log_file.clone()).map_err(|e| anyhow!("Failed to init logger, {e}"))?;
     let (new_addrs, print_addrs) = check_addrs(&args)?;

@@ -303,15 +303,54 @@ sudo systemctl restart duck-media
 
 `RequiresMountsFor=/mnt/shared` makes systemd wait for the mount and bind the service to it, avoiding the service serving an empty directory before the network share is mounted.
 
-## Update / reinstall
+## Upgrade
 
-From the web UI, open the **About** modal (info icon in the topbar) and click **Upgrade to vX.Y.Z**. This downloads the latest platform release, replaces the binary on disk, and asks you to restart duck-media.
+Upgrade from any of these paths, then restart the server:
 
-### Binary installer
+### From the command line
+
+```sh
+duck-media --upgrade     # downloads the latest release and replaces the binary
+```
+Prints the old and new versions and exits. Requires write access to the binary's
+directory (it falls back to passwordless `sudo -n` or `pkexec`).
+
+### From the web UI
+
+Open the **About** modal (info icon in the topbar) and click **Upgrade to vX.Y.Z**.
+This downloads the latest platform release, replaces the binary on disk, and asks
+you to restart duck-media.
+
+### Binary installer (verified download)
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vanduc1102/duck-media/main/scripts/install-linux.sh | sudo bash
-sudo systemctl restart duck-media   # if running as a systemd service
+```
+The installer prints the version being replaced, verifies the release archive
+against the published SHA-256 checksum, and installs the new binary. Re-run it
+any time to upgrade or reinstall.
+
+After any binary upgrade, restart the service so the new version runs:
+
+```sh
+sudo systemctl restart duck-media   # systemd
+# or: docker stop duck-media && docker start duck-media
+```
+
+### Docker
+
+```sh
+docker pull vanduc1102/duck-media:latest
+docker rm -f duck-media
+docker run -d --name duck-media -p 5000:5000 \
+  -v /srv/media:/data vanduc1102/duck-media:latest /data -A --allow-media
+```
+
+### Check the version
+
+```sh
+duck-media --version
+curl -s http://127.0.0.1:5000/__duck-media__/version | head -c 200
 ```
 
 ### Cargo
@@ -351,4 +390,4 @@ sudo systemctl daemon-reload
 sudo systemctl restart duck-media
 ```
 
-Docker images should be updated by pulling a newer image tag instead of upgrading inside the container.
+Inside a Docker container the binary upgrade is not the right path (the container filesystem is replaced on recreation) — pull a newer image tag instead, as shown under Upgrade above.

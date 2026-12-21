@@ -113,7 +113,11 @@ jobs:
 
         archive=$dist_dir/$name.tar.gz
         tar -czf $archive *
+        # Checksum file holds only the archive file name so installers can
+        # verify it after downloading into any directory.
+        ( cd $dist_dir && sha256sum $name.tar.gz > $name.tar.gz.sha256 )
         echo "archive=dist/$name.tar.gz" >> $GITHUB_OUTPUT
+        echo "checksum=dist/$name.tar.gz.sha256" >> $GITHUB_OUTPUT
 
     - name: Publish Archive
       uses: softprops/action-gh-release@v3
@@ -121,7 +125,9 @@ jobs:
       with:
         tag_name: ${{ steps.check-tag.outputs.version }}
         draft: false
-        files: ${{ steps.package.outputs.archive }}
+        files: |
+          ${{ steps.package.outputs.archive }}
+          ${{ steps.package.outputs.checksum }}
         prerelease: ${{ steps.check-tag.outputs.rc == 'true' }}
 
   check-secrets:
