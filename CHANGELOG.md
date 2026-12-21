@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.2] - 2026-12-21
+
+### Features
+
+- Subtitle dialog now saves the OpenSubtitles **API key** (write-only) alongside endpoint/username/password in SQLite; saved values override config/env without restart (`#32`).
+- Web UI → Tasks → **History** lists stored compatibility scans (clicking opens the report) and recent media jobs; folder context menus gain **View latest scan**; `GET media/scans` without `path` returns recent scans across roots (`#33`).
+- Built-in **web video player**: right-click a media file → **Play**, with sidecar and embedded text subtitles converted to WebVTT on the fly (`GET media/subtitles/tracks`, `?vtt&lang=` / `?vtt&track=`) (`#36`).
+- One-click **Download missing subtitles…** folder action (`subtitle-fetch` batch task): keeps existing sidecars, auto-picks the best OpenSubtitles candidate per language, reports per-file results, and caches the OpenSubtitles JWT per batch (`#37`).
+
+### Bug Fixes
+
+- Per-stream audio conversion: allowed audio tracks are stream-copied even when another track needs transcoding, and over-limit channel layouts are downmixed to the profile maximum (e.g. 8ch → 6 for `lg-safe`, 6ch → 2 for `lg-1080p`) instead of failing post-convert evaluation (`#34`).
+- Startup now marks `media_jobs` left `running` by a crash as failed (`interrupted by server restart`) and removes orphaned `*.duck-media-partial*` temp files (`#33`).
+- SQLite database files are restricted to `0600` (data dir `0700`) since the DB stores saved OpenSubtitles credentials (`#35`).
+
 ## [1.0.1] - 2026-12-21
 
 First duck-media release (versioned `1.0.1` because the historical `v1.0.0` tag belongs to duck-fs).
@@ -119,7 +134,7 @@ First duck-media release (versioned `1.0.1` because the historical `v1.0.0` tag 
 - Added Linux systemd instructions for serving a mounted shared/network folder.
 - Documented remote mount dependencies, `ReadWritePaths`/`ReadOnlyPaths`, and share user/group permissions.
 
-## [1.0.2] - 2026-12-19
+## [1.0.2] - 2026-12-19 (duck-fs)
 
 ### Changes
 

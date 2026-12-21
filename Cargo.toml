@@ -1,6 +1,6 @@
 [package]
 name = "duck-media"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 authors = ["sigoden <sigoden@gmail.com>"]
 description = "duck-media is a Linux media server manager for your library and TV"

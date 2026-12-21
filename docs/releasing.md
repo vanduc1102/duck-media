@@ -34,10 +34,10 @@ scripts/check.sh
 
 ```sh
 git add Cargo.toml Cargo.lock CHANGELOG.md README.md docs scripts .github
-git commit -m "chore: release v1.0.1"
-git tag v1.0.1
+git commit -m "chore: release v1.0.2"
+git tag v1.0.2
 git push origin main
-git push origin v1.0.1
+git push origin v1.0.2
 ```
 
 Pushing a tag matching `v*.*.*` triggers `.github/workflows/release.yaml`, which:
@@ -49,10 +49,10 @@ Pushing a tag matching `v*.*.*` triggers `.github/workflows/release.yaml`, which
 
 ## Version numbers after the duck-media rename
 
-Version `1.0.0` originally shipped as duck-fs (2026-12-18) and its `v1.0.0`
-tag is historical. The duck-media product line therefore starts at **1.0.1**;
-do not reuse the `v1.0.0` tag for duck-media. The CHANGELOG keeps the
-historical duck-fs 1.0.0 entry annotated `(duck-fs)`.
+Versions `1.0.0`–`1.0.14` originally shipped as duck-fs and their tags are
+historical. The duck-media product line therefore starts at **1.0.1**; do not
+reuse the historical tags. The CHANGELOG keeps historical duck-fs entries
+annotated `(duck-fs)`.
 
 ## Rebuilding an existing tag
 
@@ -60,7 +60,7 @@ If a tag was pushed before workflows were active or a release needs to be rebuil
 run the Release workflow manually from `main`:
 
 ```sh
-gh workflow run release.yaml --ref main -f tag=v1.0.1
+gh workflow run release.yaml --ref main -f tag=v1.0.2
 ```
 
 Or use **GitHub → Actions → Release → Run workflow** and enter the existing tag.
