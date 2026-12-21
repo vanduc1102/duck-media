@@ -224,6 +224,50 @@ pub fn build_cli() -> Command {
                 .help("Set zip compress level [default: low]")
         )
         .arg(
+            Arg::new("allow-media")
+                .env("DUCK_MEDIA_ALLOW_MEDIA")
+                .hide_env(true)
+                .long("allow-media")
+                .action(ArgAction::SetTrue)
+                .help("Allow media features (compatibility check, normalize, convert, subtitles)"),
+        )
+        .arg(
+            Arg::new("tools-dir")
+                .env("DUCK_MEDIA_TOOLS_DIR")
+                .hide_env(true)
+                .long("tools-dir")
+                .value_parser(value_parser!(PathBuf))
+                .value_name("path")
+                .help("Directory holding downloaded media tools"),
+        )
+        .arg(
+            Arg::new("ffmpeg-path")
+                .env("DUCK_MEDIA_FFMPEG_PATH")
+                .hide_env(true)
+                .long("ffmpeg-path")
+                .value_parser(value_parser!(PathBuf))
+                .value_name("path")
+                .help("Path to ffmpeg executable"),
+        )
+        .arg(
+            Arg::new("ffprobe-path")
+                .env("DUCK_MEDIA_FFPROBE_PATH")
+                .hide_env(true)
+                .long("ffprobe-path")
+                .value_parser(value_parser!(PathBuf))
+                .value_name("path")
+                .help("Path to ffprobe executable"),
+        )
+        .arg(
+            Arg::new("mkvmerge-path")
+                .env("DUCK_MEDIA_MKVMERGE_PATH")
+                .hide_env(true)
+                .long("mkvmerge-path")
+                .value_parser(value_parser!(PathBuf))
+                .value_name("path")
+                .help("Path to mkvmerge executable"),
+        )
+        .arg(
             Arg::new("completions")
                 .long("completions")
                 .value_name("shell")
@@ -303,6 +347,42 @@ pub struct Args {
     pub compress: Compress,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
+    #[serde(flatten)]
+    pub media: MediaArgs,
+}
+
+/// Media-related options, grouped under `Args::media` but flattened in
+/// YAML/env/CLI so keys stay flat (`allow-media`, `tools-dir`, …).
+#[derive(Debug, Deserialize, SmartDefault, PartialEq)]
+#[serde(default)]
+#[serde(rename_all = "kebab-case")]
+pub struct MediaArgs {
+    pub allow_media: bool,
+    pub tools_dir: Option<PathBuf>,
+    pub ffmpeg_path: Option<PathBuf>,
+    pub ffprobe_path: Option<PathBuf>,
+    pub mkvmerge_path: Option<PathBuf>,
+}
+
+impl MediaArgs {
+    /// Configured tools dir, else `~/.local/share/duck-media/tools`
+    /// (or `$XDG_DATA_HOME/duck-media/tools`), else `./.duck-media/tools`.
+    pub fn tools_dir_path(&self) -> PathBuf {
+        if let Some(path) = &self.tools_dir {
+            return path.clone();
+        }
+        if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+            if !xdg.is_empty() {
+                return PathBuf::from(xdg).join("duck-media/tools");
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            if !home.is_empty() {
+                return PathBuf::from(home).join(".local/share/duck-media/tools");
+            }
+        }
+        PathBuf::from(".duck-media/tools")
+    }
 }
 
 impl Args {
@@ -390,6 +470,21 @@ impl Args {
         }
         if !args.allow_archive {
             args.allow_archive = allow_all || matches.get_flag("allow-archive");
+        }
+        if !args.media.allow_media {
+            args.media.allow_media = allow_all || matches.get_flag("allow-media");
+        }
+        if let Some(v) = matches.get_one::<PathBuf>("tools-dir") {
+            args.media.tools_dir = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<PathBuf>("ffmpeg-path") {
+            args.media.ffmpeg_path = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<PathBuf>("ffprobe-path") {
+            args.media.ffprobe_path = Some(v.clone());
+        }
+        if let Some(v) = matches.get_one::<PathBuf>("mkvmerge-path") {
+            args.media.mkvmerge_path = Some(v.clone());
         }
         if !args.render_index {
             args.render_index = matches.get_flag("render-index");

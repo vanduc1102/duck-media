@@ -444,6 +444,7 @@ impl Server {
             allow_delete: self.args.allow_delete && readwrite,
             allow_search: self.args.allow_search,
             allow_archive: self.args.allow_archive,
+            allow_media: self.args.media.allow_media,
             dir_exists: exist,
             auth: self.args.auth.has_users(),
             user,

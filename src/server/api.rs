@@ -344,6 +344,64 @@ impl Server {
         respond_json(res, StatusCode::CREATED, &task.snapshot(), false)
     }
 
+    pub(super) async fn handle_media(
+        &self,
+        req: Request,
+        relative_path: &str,
+        res: &mut Response,
+    ) -> Result<()> {
+        let method = req.method().clone();
+        let head_only = method == Method::HEAD;
+        let authorization = req.headers().get(AUTHORIZATION).cloned();
+        let request_target = req.uri().to_string();
+        let token = req.uri().query().and_then(|q| {
+            form_urlencoded::parse(q.as_bytes())
+                .find(|(key, _)| key == "token")
+                .map(|(_, value)| value.into_owned())
+        });
+        let user = match self
+            .args
+            .auth
+            .identify(
+                relative_path,
+                &method,
+                &request_target,
+                authorization.as_ref(),
+                token.as_ref(),
+            )
+            .await
+        {
+            Ok(user) => user,
+            Err(stale) => {
+                self.auth_reject(res, stale)?;
+                return Ok(());
+            }
+        };
+        let _ = user;
+        if !self.args.media.allow_media {
+            DuckMediaErrorCode::MediaDisabled.respond(res);
+            return Ok(());
+        }
+        let Some(media) = self.media.clone() else {
+            DuckMediaErrorCode::MediaDisabled.respond(res);
+            return Ok(());
+        };
+        let suffix = relative_path.strip_prefix(MEDIA_PATH).unwrap_or("");
+        let parts: Vec<&str> = suffix.split('/').filter(|p| !p.is_empty()).collect();
+        match parts.as_slice() {
+            ["tools"] => match method.as_str() {
+                "GET" | "HEAD" => {
+                    let toolchain = media.detect();
+                    let status = toolchain.status_json(&media.tools_dir);
+                    respond_json(res, StatusCode::OK, &status, head_only)?;
+                }
+                _ => DuckMediaErrorCode::MethodNotAllowed.respond(res),
+            },
+            _ => DuckMediaErrorCode::InvalidPath.respond(res),
+        }
+        Ok(())
+    }
+
     pub(super) fn cancel_task(
         &self,
         id: u64,

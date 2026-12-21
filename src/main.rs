@@ -4,6 +4,7 @@ mod error;
 mod http_logger;
 mod http_utils;
 mod logger;
+mod media;
 mod noscript;
 mod server;
 mod tasks;

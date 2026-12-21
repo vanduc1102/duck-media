@@ -3,6 +3,7 @@
 use crate::auth::{www_authenticate, AccessControl, AccessPaths, AccessPerm, EntryAccess};
 use crate::error::DuckMediaErrorCode;
 use crate::http_utils::{body_full, IncomingStream, LengthLimitedStream};
+use crate::media::MediaConfig;
 use crate::noscript::{detect_noscript, generate_noscript_html};
 use crate::tasks::{ConflictPolicy, TaskAction, TaskManager, TaskSnapshot, TaskSpec, TASKS_PATH};
 use crate::update::{self, UPGRADE_PATH, VERSION_PATH};
@@ -69,6 +70,7 @@ const EDITABLE_TEXT_MAX_SIZE: u64 = 4194304; // 4M
 const RESUMABLE_UPLOAD_MIN_SIZE: u64 = 20971520; // 20M
 const HEALTH_CHECK_PATH: &str = "__duck-media__/health";
 pub const MAX_SUBPATHS_COUNT: u64 = 1000;
+pub const MEDIA_PATH: &str = "__duck-media__/media";
 
 mod api;
 mod assets;
@@ -84,6 +86,7 @@ pub struct Server {
     running: Arc<AtomicBool>,
     tasks: Arc<TaskManager>,
     upgrading: Arc<AtomicBool>,
+    media: Option<Arc<MediaConfig>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,6 +118,11 @@ impl Server {
         } else {
             vec![]
         };
+        let media = if args.media.allow_media {
+            Some(MediaConfig::from_args(&args.media))
+        } else {
+            None
+        };
         let html = match args.assets.as_ref() {
             Some(path) => Cow::Owned(std::fs::read_to_string(path.join("index.html"))?),
             None => Cow::Borrowed(INDEX_HTML),
@@ -127,6 +135,7 @@ impl Server {
             html,
             tasks: Arc::new(TaskManager::new(true)),
             upgrading: Arc::new(AtomicBool::new(false)),
+            media,
         })
     }
 
@@ -218,6 +227,15 @@ impl Server {
                 &mut res,
             )
             .await?;
+            return Ok(res);
+        }
+
+        if relative_path == MEDIA_PATH
+            || relative_path
+                .strip_prefix(MEDIA_PATH)
+                .is_some_and(|rest| rest.starts_with('/'))
+        {
+            self.handle_media(req, &relative_path, &mut res).await?;
             return Ok(res);
         }
 
@@ -1065,6 +1083,7 @@ pub struct IndexData {
     pub allow_delete: bool,
     pub allow_search: bool,
     pub allow_archive: bool,
+    pub allow_media: bool,
     pub dir_exists: bool,
     pub auth: bool,
     pub user: Option<String>,
