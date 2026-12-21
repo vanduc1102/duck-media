@@ -98,6 +98,8 @@ struct TaskRequest {
     destination: String,
     #[serde(default)]
     conflict: ConflictPolicy,
+    #[serde(default)]
+    profile: Option<String>,
 }
 
 impl Server {
