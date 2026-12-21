@@ -10,22 +10,24 @@ Keep it single-sourced: change it in those three places together.
 
 ## Favicon
 
-Duck silhouette (yellow duck, orange beak, white play triangle) on a teal
-rounded square — the play button carries the "media" meaning at 16×16.
+Gradient yellow duck (orange beak, white play button, broadcast waves)
+sitting on a media server rack, on a teal rounded square — duck + server +
+play carries the "media server" meaning, and the silhouette stays readable
+at 16×16.
 
-- Source of truth: `assets/favicon.svg` (hand-editable).
+- Source of truth: `assets/favicon.svg` (hand-editable vector artwork).
 - `assets/favicon.ico` (16/24/32/48/64/128/256) and
-  `assets/apple-touch-icon.png` (180×180) are **generated** from the drawing
-  in `assets/favicon.svg` with Python/Pillow:
+  `assets/apple-touch-icon.png` (180×180) are **generated** from the SVG
+  by rasterizing it (cairosvg → rsvg-convert → macOS `sips`, whichever is
+  available) and downscaling with Pillow:
 
   ```sh
-  python3 -c "import PIL" # Pillow required
+  python3 -c "import PIL" # Pillow required; plus cairosvg/rsvg/sips for the SVG step
   scripts/gen-favicon.py
   ```
 
-  The script mirrors the SVG shapes (teal `#0f766e` rounded rect, amber
-  `#fbbf24` duck, orange `#f97316` beak, white play triangle); if you redraw
-  the SVG, update `scripts/gen-favicon.py` to match and commit all outputs.
+  If you redraw `assets/favicon.svg`, just re-run the script and commit
+  the regenerated outputs together with the SVG.
 
 ## Terminology (use exactly these strings in UI and docs)
 

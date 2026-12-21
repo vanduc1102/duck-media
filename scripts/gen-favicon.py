@@ -1,45 +1,70 @@
 #!/usr/bin/env python3
-"""Regenerate favicon.ico + apple-touch-icon.png from the duck+play drawing.
+"""Regenerate favicon.ico + apple-touch-icon.png from assets/favicon.svg.
 
-Shapes mirror assets/favicon.svg (256px coordinate space) drawn at 1024px
-and downscaled. Requires Pillow: python3 -c "import PIL"
+Rasterizes the SVG master (1024px) using the first available renderer:
+cairosvg (pip install cairosvg) -> rsvg-convert -> macOS `sips`.
+Then downscales with Pillow to ICO sizes (16..256) and the 180px
+apple-touch-icon (composited opaque; iOS masks the corners itself).
+
+Usage: python3 scripts/gen-favicon.py   (requires Pillow)
 """
 import pathlib
-from PIL import Image, ImageDraw
+import shutil
+import subprocess
+import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "assets"
-S = 1024
+SVG = ROOT / "favicon.svg"
 
 
-def draw(size: int) -> Image.Image:
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    k = S / 256.0
+def render_master(size: int) -> pathlib.Path:
+    tmp = pathlib.Path(tempfile.mkdtemp()) / "master.png"
+    try:
+        import cairosvg
 
-    def p(x, y):
-        return (x * k, y * k)
-
-    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=52 * k, fill=(15, 118, 110, 255))
-    d.polygon([p(184, 128), p(218, 98), p(206, 160)], fill=(251, 191, 36, 255))
-    d.ellipse([p(128 - 74, 162 - 54), p(128 + 74, 162 + 54)], fill=(251, 191, 36, 255))
-    d.ellipse([p(90 - 46, 96 - 46), p(90 + 46, 96 + 46)], fill=(251, 191, 36, 255))
-    d.polygon([p(52, 84), p(10, 100), p(54, 118)], fill=(249, 115, 22, 255))
-    d.ellipse([p(80 - 7.5, 88 - 7.5), p(80 + 7.5, 88 + 7.5)], fill=(17, 24, 39, 255))
-    d.polygon([p(118, 140), p(118, 186), p(158, 163)], fill=(255, 255, 255, 255))
-    return img.resize((size, size), Image.LANCZOS)
+        cairosvg.svg2png(url=str(SVG), write_to=str(tmp), output_width=size, output_height=size)
+        return tmp
+    except ImportError:
+        pass
+    if shutil.which("rsvg-convert"):
+        subprocess.run(
+            ["rsvg-convert", "-w", str(size), "-h", str(size), "-o", str(tmp), str(SVG)],
+            check=True,
+        )
+        return tmp
+    if sys.platform == "darwin" and shutil.which("sips"):
+        subprocess.run(
+            ["sips", "-s", "format", "png", str(SVG), "--out", str(tmp)],
+            check=True,
+            capture_output=True,
+        )
+        return tmp
+    raise SystemExit(
+        "No SVG rasterizer found. Install cairosvg (`pip install cairosvg`), "
+        "or librsvg (`rsvg-convert`), and re-run."
+    )
 
 
 def main():
+    from PIL import Image
+
+    master_path = render_master(1024)
+    master = Image.open(master_path).convert("RGBA")
     sizes = [16, 24, 32, 48, 64, 128, 256]
-    imgs = [draw(s) for s in sizes]
+    imgs = [master.resize((s, s), Image.LANCZOS) for s in sizes]
     imgs[-1].save(
         ROOT / "favicon.ico",
         format="ICO",
         sizes=[(s, s) for s in sizes],
         append_images=imgs[:-1],
     )
-    draw(180).convert("RGB").save(ROOT / "apple-touch-icon.png")
-    print("wrote favicon.ico", sizes, "and apple-touch-icon.png")
+    # Apple touch icon: opaque square (dark teal sampled from the artwork bg).
+    apple = Image.new("RGBA", (180, 180), (11, 77, 71, 255))
+    small = master.resize((180, 180), Image.LANCZOS)
+    apple.alpha_composite(small)
+    apple.convert("RGB").save(ROOT / "apple-touch-icon.png")
+    print("wrote favicon.ico", sizes, "and apple-touch-icon.png from", SVG.name)
 
 
 if __name__ == "__main__":
