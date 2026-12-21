@@ -471,6 +471,7 @@ async function ready() {
   sessionFinished = loadSessionFinished();
   clipboardState = loadClipboard();
   setupTaskUI();
+  setupMediaUI();
   setupConflictModal();
   setupInfoModal();
   setupRenameModal();
@@ -1621,6 +1622,46 @@ function runContextMenuAction(action, target) {
     case "cleanup":
       document.querySelector(".cleanup-temp")?.click();
       break;
+    case "compat-check": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file)
+        checkCompatibility(joinRootPath(DATA.href, file.name)).catch(() => {});
+      break;
+    }
+    case "compat-check-folder": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file)
+        checkCompatibility(joinRootPath(DATA.href, file.name)).catch(() => {});
+      break;
+    }
+    case "compat-check-current":
+      checkCompatibility(currentFolderPath()).catch(() => {});
+      break;
+    case "normalize": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file)
+        openMediaDialog("normalize", [joinRootPath(DATA.href, file.name)]);
+      break;
+    }
+    case "convert": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file)
+        openMediaDialog("convert", [joinRootPath(DATA.href, file.name)]);
+      break;
+    }
+    case "subtitles": {
+      const file = DATA.paths && DATA.paths[index];
+      if (file)
+        openMediaDialog("subtitles", [joinRootPath(DATA.href, file.name)]);
+      break;
+    }
+    case "normalize-selected": {
+      const sources = selectedEntries()
+        .filter(({ file }) => didMediaFile(file))
+        .map(({ file }) => joinRootPath(DATA.href, file.name));
+      if (sources.length) openMediaDialog("normalize", sources);
+      break;
+    }
     case "refresh":
       location.reload();
       break;
@@ -1786,6 +1827,46 @@ function itemContextMenuHtml(index) {
       danger: true,
     }),
   );
+  if (DATA.allow_media) {
+    const isMedia = !isDir && isMediaFileName(file.name);
+    const isMkv = isMedia && file.name.toLowerCase().endsWith(".mkv");
+    if (isDir) {
+      parts.push(contextMenuSeparator());
+      parts.push(
+        contextMenuItem("compat-check-folder", ICONS.check, "Check folder compatibility"),
+      );
+    } else if (isMedia) {
+      const canMediaWrite = canWrite && !!file.allow_upload;
+      parts.push(contextMenuSeparator());
+      parts.push(
+        contextMenuItem("compat-check", ICONS.check, "Check compatibility"),
+        contextMenuItem("normalize", ICONS.edit, "Normalize\u2026", {
+          disabled: !canMediaWrite,
+          title: canMediaWrite
+            ? `Normalize ${file.name} for your TV profile`
+            : `Cannot normalize: ${deniedReason(file, "normalize")}`,
+        }),
+      );
+      if (isMkv) {
+        parts.push(
+          contextMenuItem("convert", ICONS.download, "Convert MKV to MP4", {
+            disabled: !canMediaWrite,
+            title: canMediaWrite
+              ? `Convert ${file.name} to MP4`
+              : `Cannot convert: ${deniedReason(file, "convert")}`,
+          }),
+        );
+      }
+      parts.push(
+        contextMenuItem("subtitles", ICONS.download, "Download subtitles\u2026", {
+          disabled: !canMediaWrite,
+          title: canMediaWrite
+            ? `Download subtitles for ${file.name}`
+            : `Cannot download subtitles: ${deniedReason(file, "subtitles")}`,
+        }),
+      );
+    }
+  }
   parts.push(contextMenuSeparator());
   parts.push(contextMenuItem("info", ICONS.info, "Information"));
   return parts.join("");
@@ -1892,6 +1973,26 @@ function selectionContextMenuHtml(index) {
       title: "Exit multi-select mode",
     }),
   );
+  if (DATA.allow_media) {
+    const mediaEntries = entries.filter(({ file }) => didMediaFile(file));
+    if (mediaEntries.length > 0) {
+      const canNormalize = mediaEntries.every(({ file }) => file.allow_upload) && canWrite;
+      parts.push(contextMenuSeparator());
+      parts.push(
+        contextMenuItem(
+          "normalize-selected",
+          ICONS.edit,
+          `Normalize ${mediaEntries.length} media file${mediaEntries.length === 1 ? "" : "s"}\u2026`,
+          {
+            disabled: !canNormalize,
+            title: canNormalize
+              ? "Normalize selected media files for your TV profile"
+              : "Cannot normalize: some selected items are read-only",
+          },
+        ),
+      );
+    }
+  }
   if (entries.length === 1) {
     parts.push(contextMenuSeparator());
     parts.push(contextMenuItem("info", ICONS.info, "Information"));
@@ -1973,6 +2074,15 @@ function backgroundContextMenuHtml() {
         "download-folder",
         ICONS.download,
         "Download folder as .zip",
+      ),
+    );
+  }
+  if (DATA.allow_media) {
+    parts.push(
+      contextMenuItem(
+        "compat-check-current",
+        ICONS.check,
+        "Check folder compatibility",
       ),
     );
   }
@@ -4636,6 +4746,14 @@ function tasksUrl() {
 function setupTaskUI() {
   if ($taskList) {
     $taskList.addEventListener("click", async (event) => {
+      const reportBtn = event.target.closest(".task-report-btn");
+      if (reportBtn) {
+        const reportTask = allTasks.find(
+          (t) => t.id === Number(reportBtn.dataset.taskId),
+        );
+        if (reportTask) openMediaReport(reportTask);
+        return;
+      }
       const btn = event.target.closest(".task-cancel-btn");
       if (!btn) return;
       const id = Number(btn.dataset.taskId);
@@ -4750,6 +4868,9 @@ async function cancelTask(id) {
 function handleTaskFinished(task) {
   // Info scans report inside their own modal, not the task panel/toasts.
   if (task.action === "info") return;
+  // Compat scans report in their own modal (View report in the task panel
+  // reopens it); suppress the generic toast/reload for them.
+  if (task.action === "compat-scan") return;
   const action = capitalize(task.action);
   let message = `${action} ${task.status}: ${task.source} → ${task.destination}`;
   if (task.status === "completed") {
@@ -5012,6 +5133,12 @@ function renderTaskList() {
       const cancelBtn = active
         ? `<button type="button" class="btn btn-sm btn-outline-danger task-cancel-btn flex-shrink-0" data-task-id="${task.id}">Cancel</button>`
         : "";
+      const reportBtn =
+        task.action === "compat-scan" &&
+        task.status === "completed" &&
+        task.media?.entries?.length
+          ? `<button type="button" class="btn btn-sm btn-outline-primary task-report-btn flex-shrink-0" data-task-id="${task.id}">View report</button>`
+          : "";
       const errorHtml = task.error
         ? `<div class="task-error mt-1">${escapeHtml(task.error)}</div>`
         : "";
@@ -5023,6 +5150,7 @@ function renderTaskList() {
         <div class="task-card-head d-flex align-items-center gap-2">
           <span class="badge task-badge ${taskActionBadgeClass(task.action)} flex-shrink-0">${escapeHtml(task.action)}</span>
           <span class="badge task-badge ${taskStatusBadgeClass(task.status)} flex-shrink-0 ms-auto">${escapeHtml(taskStatusLabel(task.status))}</span>
+          ${reportBtn}
           ${cancelBtn}
         </div>
         <div class="task-route">
@@ -5046,6 +5174,426 @@ function renderTaskList() {
       </div>`;
     })
     .join("");
+}
+
+// ============================================================================
+// Section 8: Media actions (compatibility check / normalize / convert / subtitles)
+// ============================================================================
+
+const MEDIA_FILE_EXTENSIONS = [
+  "mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "mts", "webm", "wmv",
+  "flv", "mpg", "mpeg", "3gp", "ogv",
+];
+
+let mediaDialogState = null;
+let mediaReportState = null;
+let mediaProfilesLoaded = false;
+let mediaDefaultProfile = "lg-safe";
+
+function didMediaFile(file) {
+  return (
+    !!DATA.allow_media &&
+    file &&
+    !isDirectoryPathType(file.path_type) &&
+    isMediaFileName(file.name)
+  );
+}
+
+function isMediaFileName(name) {
+  const idx = String(name || "").lastIndexOf(".");
+  if (idx < 0) return false;
+  return MEDIA_FILE_EXTENSIONS.includes(
+    String(name).slice(idx + 1).toLowerCase(),
+  );
+}
+
+function mediaUrl(path) {
+  return `${DATA.uri_prefix}__duck-media__/${path}`;
+}
+
+function currentFolderPath() {
+  const href = normalizeHref(DATA.href || "/");
+  return href === "/" ? "/" : href;
+}
+
+async function loadMediaProfiles() {
+  if (mediaProfilesLoaded) return;
+  const select = document.getElementById("mediaProfileSelect");
+  try {
+    const res = await fetch(mediaUrl("media/profiles"));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    mediaDefaultProfile = payload.default || "lg-safe";
+    if (select) {
+      select.innerHTML = (payload.profiles || [])
+        .map(
+          (p) =>
+            `<option value="${escapeHtml(p.id)}">${escapeHtml(p.id)}</option>`,
+        )
+        .join("");
+      select.value = mediaDefaultProfile;
+    }
+  } catch (err) {
+    if (select) {
+      select.innerHTML = ["lg-safe", "lg-1080p", "lg-hevc", "lg-remux"]
+        .map((id) => `<option value="${id}">${id}</option>`)
+        .join("");
+    }
+  }
+  mediaProfilesLoaded = true;
+}
+
+async function createMediaTask(payload) {
+  const res = await fetch(tasksUrl(), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  await assertResOK(res);
+  const task = await res.json();
+  registerTask(task);
+  return task;
+}
+
+async function waitForMediaTask(id) {
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const res = await fetch(`${tasksUrl()}/${id}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const task = await res.json();
+    if (isFinishedStatus(task.status)) return task;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error("Timed out waiting for media task");
+}
+
+async function checkCompatibility(source, profile) {
+  try {
+    await loadMediaProfiles();
+    showToast(`Checking compatibility: ${source}`, "primary");
+    const task = await createMediaTask({
+      action: "compat-scan",
+      source,
+      profile: profile || mediaDefaultProfile,
+    });
+    const finished = await waitForMediaTask(task.id);
+    if (finished.status !== "completed") {
+      showToast(
+        `Compatibility check ${finished.status}: ${finished.error || source}`,
+        "danger",
+      );
+      return;
+    }
+    openMediaReport(finished);
+  } catch (err) {
+    showToast(`Compatibility check failed: ${err.message}`, "danger");
+  }
+}
+
+function openMediaReport(task) {
+  const media = task.media || {};
+  const entries = media.entries || [];
+  mediaReportState = {
+    source: task.source,
+    profile: media.profile || mediaDefaultProfile,
+  };
+  const summary = document.getElementById("mediaReportSummary");
+  if (summary) {
+    summary.textContent =
+      `${task.source} · profile ${media.profile || "—"} · ` +
+      `scanned ${media.scanned ?? entries.length} · ` +
+      `incompatible ${media.incompatible ?? entries.filter((e) => !e.compatible).length}` +
+      (media.skipped ? ` · skipped ${media.skipped}` : "");
+  }
+  const body = document.getElementById("mediaReportBody");
+  if (body) {
+    body.innerHTML = entries.length
+      ? entries
+          .map((entry) => {
+            const badge = entry.compatible
+              ? `<span class="badge text-bg-success flex-shrink-0">Compatible</span>`
+              : `<span class="badge text-bg-warning flex-shrink-0">Incompatible</span>`;
+            const reasons = (entry.reasons || [])
+              .map((r) => escapeHtml(r.message || r.code || ""))
+              .filter(Boolean)
+              .join("<br>");
+            const probe = entry.probe || {};
+            const probeText = [
+              probe.container,
+              ...(probe.video || []),
+              ...(probe.audio || []),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const action = entry.compatible
+              ? ""
+              : `<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" data-media-normalize="${escapeHtml(entry.path)}">Normalize</button>`;
+            return `
+            <div class="d-flex align-items-start gap-2 border rounded p-2">
+              <div class="flex-grow-1 min-w-0">
+                <div class="fw-semibold text-break">${escapeHtml(entry.path)}</div>
+                ${probeText ? `<div class="small text-secondary">${escapeHtml(probeText)}</div>` : ""}
+                ${reasons ? `<div class="small">${reasons}</div>` : ""}
+              </div>
+              ${badge}
+              ${action}
+            </div>`;
+          })
+          .join("")
+      : `<div class="text-secondary">No media files found.</div>`;
+  }
+  const normalizeAll = document.getElementById(
+    "mediaReportNormalizeAllBtn",
+  );
+  if (normalizeAll) {
+    normalizeAll.disabled = !entries.some((e) => !e.compatible);
+  }
+  const modalEl = document.getElementById("mediaReportModal");
+  const modal =
+    modalEl && window.bootstrap?.Modal
+      ? bootstrap.Modal.getOrCreateInstance(modalEl)
+      : null;
+  modal?.show();
+}
+
+async function normalizeMediaSources(sources, profile, replaceSource) {
+  for (const source of sources) {
+    try {
+      await createMediaTask({
+        action: "normalize",
+        source,
+        profile: profile || mediaDefaultProfile,
+        replace_source: !!replaceSource,
+      });
+    } catch (err) {
+      showToast(`Normalize failed to start for ${source}: ${err.message}`, "danger");
+    }
+  }
+  showToast(
+    `Normalize started for ${sources.length} file${sources.length === 1 ? "" : "s"}. Watch progress in Tasks.`,
+    "success",
+  );
+}
+
+function openMediaDialog(kind, sources) {
+  mediaDialogState = { kind, sources };
+  const titles = {
+    normalize: "Normalize",
+    convert: "Convert MKV to MP4",
+    subtitles: "Download subtitles",
+  };
+  const buttons = {
+    normalize: "Normalize",
+    convert: "Convert",
+    subtitles: "Download subtitle",
+  };
+  const title = document.getElementById("mediaModalLabel");
+  if (title) title.textContent = titles[kind] || "Media";
+  const actionBtn = document.getElementById("mediaActionBtn");
+  if (actionBtn) {
+    actionBtn.textContent = buttons[kind] || "OK";
+    actionBtn.disabled = kind === "subtitles";
+  }
+  const sourcesEl = document.getElementById("mediaDialogSources");
+  if (sourcesEl) sourcesEl.textContent = sources.join(", ");
+  document
+    .getElementById("mediaProfileRow")
+    ?.classList.toggle("hidden", kind === "subtitles");
+  document
+    .getElementById("mediaReplaceRow")
+    ?.classList.toggle("hidden", kind !== "normalize");
+  document
+    .getElementById("mediaSubtitleRow")
+    ?.classList.toggle("hidden", kind !== "subtitles");
+  const results = document.getElementById("mediaSubtitleResults");
+  if (results) results.innerHTML = "";
+  const status = document.getElementById("mediaStatusText");
+  if (status) status.textContent = "";
+  loadMediaProfiles().catch(() => {});
+  const modalEl = document.getElementById("mediaModal");
+  const modal =
+    modalEl && window.bootstrap?.Modal
+      ? bootstrap.Modal.getOrCreateInstance(modalEl)
+      : null;
+  modal?.show();
+}
+
+async function mediaSearchSubtitles() {
+  if (!mediaDialogState || mediaDialogState.sources.length !== 1) return;
+  const status = document.getElementById("mediaStatusText");
+  const results = document.getElementById("mediaSubtitleResults");
+  const languages = document
+    .getElementById("mediaLanguages")
+    ?.value.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (status) status.textContent = "Searching OpenSubtitles…";
+  try {
+    const task = await createMediaTask({
+      action: "subtitle-search",
+      source: mediaDialogState.sources[0],
+      languages: (languages || []).join(","),
+    });
+    const finished = await waitForMediaTask(task.id);
+    if (finished.status !== "completed") {
+      if (status)
+        status.textContent = `Search failed: ${finished.error || finished.status}`;
+      return;
+    }
+    const candidates = finished.media?.subtitle_candidates || [];
+    if (status)
+      status.textContent = candidates.length
+        ? `Found ${candidates.length} subtitle${candidates.length === 1 ? "" : "s"}.`
+        : "No subtitles found.";
+    if (results) {
+      results.innerHTML = candidates
+        .map(
+          (c, i) => `
+          <label class="border rounded p-2 d-flex align-items-start gap-2 mb-0">
+            <input type="radio" name="mediaSubtitleCandidate" class="form-check-input mt-1"
+              data-media-candidate='${escapeHtml(JSON.stringify(c))}' ${i === 0 ? "checked" : ""}>
+            <span class="min-w-0">
+              <span class="fw-semibold">${escapeHtml(c.language || "?")}</span>
+              <span class="text-secondary small"> ${escapeHtml(c.release || "")}</span><br>
+              <span class="small text-secondary">${c.downloads || 0} downloads${c.hearing_impaired ? " · hearing impaired" : ""} · ${escapeHtml(c.format || "")}</span>
+            </span>
+          </label>`,
+        )
+        .join("");
+      results
+        .querySelectorAll("input[name=mediaSubtitleCandidate]")
+        .forEach((input) =>
+          input.addEventListener("change", () => {
+            const btn = document.getElementById("mediaActionBtn");
+            if (btn) btn.disabled = false;
+          }),
+        );
+      if (candidates.length) {
+        const btn = document.getElementById("mediaActionBtn");
+        if (btn) btn.disabled = false;
+      }
+    }
+  } catch (err) {
+    if (status) status.textContent = `Search failed: ${err.message}`;
+  }
+}
+
+async function mediaDialogPrimary() {
+  if (!mediaDialogState) return;
+  const { kind, sources } = mediaDialogState;
+  const profile = document.getElementById("mediaProfileSelect")?.value;
+  try {
+    if (kind === "normalize") {
+      const replace =
+        document.getElementById("mediaReplaceSource")?.checked ?? true;
+      await normalizeMediaSources(sources, profile, replace);
+    } else if (kind === "convert") {
+      for (const source of sources) {
+        await createMediaTask({
+          action: "convert",
+          source,
+          profile,
+          replace_source: false,
+        });
+      }
+      showToast(`Convert started for ${sources.length} file(s).`, "success");
+    } else if (kind === "subtitles") {
+      const checked = document.querySelector(
+        "input[name=mediaSubtitleCandidate]:checked",
+      );
+      if (!checked) return;
+      const candidate = JSON.parse(checked.dataset.mediaCandidate);
+      await createMediaTask({
+        action: "subtitle-download",
+        source: sources[0],
+        file_id: candidate.id,
+        language: candidate.language,
+        conflict: "skip",
+      });
+      showToast("Subtitle download started.", "success");
+    }
+    const modalEl = document.getElementById("mediaModal");
+    bootstrap?.Modal.getInstance(modalEl)?.hide();
+  } catch (err) {
+    showToast(`Media action failed to start: ${err.message}`, "danger");
+  }
+}
+
+function setupMediaUI() {
+  if (!DATA || !DATA.allow_media) return;
+  document
+    .getElementById("mediaActionBtn")
+    ?.addEventListener("click", () => {
+      mediaDialogPrimary().catch(() => {});
+    });
+  document
+    .getElementById("mediaSubtitleSearchBtn")
+    ?.addEventListener("click", () => {
+      mediaSearchSubtitles().catch(() => {});
+    });
+  const reportBody = document.getElementById("mediaReportBody");
+  reportBody?.addEventListener("click", async (event) => {
+    const btn = event.target.closest("[data-media-normalize]");
+    if (!btn) return;
+    btn.disabled = true;
+    await normalizeMediaSources(
+      [btn.dataset.mediaNormalize],
+      mediaReportState?.profile,
+      true,
+    );
+  });
+  document
+    .getElementById("mediaReportNormalizeAllBtn")
+    ?.addEventListener("click", async () => {
+      const entries =
+        document.querySelectorAll("[data-media-normalize]");
+      const sources = [...entries].map((b) => b.dataset.mediaNormalize);
+      if (sources.length) {
+        await normalizeMediaSources(
+          sources,
+          mediaReportState?.profile,
+          true,
+        );
+      }
+    });
+  document
+    .getElementById("mediaReportRecheckBtn")
+    ?.addEventListener("click", () => {
+      if (mediaReportState) {
+        checkCompatibility(mediaReportState.source, mediaReportState.profile).catch(
+          () => {},
+        );
+      }
+    });
+  // Tools availability banner (tasks offcanvas).
+  fetch(mediaUrl("media/tools"))
+    .then((res) => (res.ok ? res.json() : null))
+    .then((tools) => {
+      if (!tools || tools.ffmpeg?.found) return;
+      const banner = document.getElementById("mediaToolsBanner");
+      banner?.classList.remove("hidden");
+      document
+        .getElementById("mediaToolsInstallBtn")
+        ?.addEventListener("click", async (event) => {
+          const btn = event.currentTarget;
+          btn.disabled = true;
+          btn.textContent = "Installing…";
+          try {
+            const res = await fetch(mediaUrl("media/tools/install"), {
+              method: "POST",
+            });
+            await assertResOK(res);
+            banner?.classList.add("hidden");
+            showToast("Media tools installed.", "success");
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = "Install media tools";
+            showToast(`Tool install failed: ${err.message}`, "danger");
+          }
+        });
+    })
+    .catch(() => {});
+  loadMediaProfiles().catch(() => {});
 }
 
 function showToast(message, variant = "primary") {
