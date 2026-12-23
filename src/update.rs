@@ -404,6 +404,7 @@ fn target_triple() -> Option<&'static str> {
         ("linux", "x86_64") => Some("x86_64-unknown-linux-musl"),
         ("linux", "aarch64") => Some("aarch64-unknown-linux-musl"),
         ("linux", "arm") => Some("armv7-unknown-linux-musleabihf"),
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
         _ => None,
     }
 }

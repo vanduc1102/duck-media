@@ -10,9 +10,8 @@ for request/task lifecycles. Branding/terminology: `docs/branding.md`.
   = `cargo fmt --all --check`, clippy `-D warnings`, `cargo test --locked --all --all-features`.
 - Single test: `cargo test --test tasks task_copy_file`
 - Build/run dev server: `cargo run -- <serve-path> -A -p 5000`
-- Linux note: `src/main.rs` has a `compile_error!` for non-Linux targets.
-  On a macOS/Windows host, verify with `cargo check` (ignore the Linux-only
-  error) or run tests in a Linux Docker container.
+- Builds/runs on Linux and macOS (Apple Silicon). `src/main.rs` no longer
+  has a Linux-only `compile_error!`.
 
 ## Development workflow (mandatory)
 
@@ -71,7 +70,7 @@ exists, and still run `scripts/check.sh` first.
 - `src/auth.rs` — `AccessControl`: per-path rw/ro rules, digest/basic auth.
 - `src/error.rs` — `DuckMediaErrorCode`: machine-readable API errors
   (also sent as `x-duck-media-error-code` header).
-- `src/update.rs` — GitHub release check + self-upgrade (Linux only).
+- `src/update.rs` — GitHub release check + self-upgrade (Linux + macOS ARM).
 - `assets/` — web UI (plain HTML/CSS/JS, embedded via `include_str!`).
   `index.js` sections are banner-commented; keep new code in the matching section.
 - `tests/` — black-box integration tests; they spawn the real binary
@@ -118,5 +117,5 @@ exists, and still run `scripts/check.sh` first.
 - Tests run offline: media integration tests generate tiny files with
   ffmpeg lavfi and skip cleanly when ffmpeg/ffprobe are absent.
 - No `dbg!`/`todo!` (clippy denies them in `Cargo.toml` lints).
-- Linux only: no `#[cfg(windows)]`/`target_os = "macos"` code. Windows/macOS
-  *clients* (browsers, Microsoft WebDAV) are still supported clients.
+- Server runs on Linux and macOS (Apple Silicon); Windows/macOS *clients*
+  (browsers, Microsoft WebDAV) are still supported clients. No `#[cfg(windows)]` code.
