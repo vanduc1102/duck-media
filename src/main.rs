@@ -12,9 +12,6 @@ mod tasks;
 mod update;
 mod utils;
 
-#[cfg(not(target_os = "linux"))]
-compile_error!("duck-media supports Linux only");
-
 #[macro_use]
 extern crate log;
 
